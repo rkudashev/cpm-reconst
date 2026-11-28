@@ -121,7 +121,7 @@ static CPM_ISR g_isr[ISR_GROUP_COUNT][8];
 // ---- Кольцевые очереди событий (глобальные, по 256 записей) ----
 #pragma pack(push, 1)
 typedef struct { BYTE slot, node; }                            QBOOT; // 2
-typedef struct { BYTE slot, node, data[8]; }                   QEMCY; // 10
+typedef struct { BYTE slot, b[9]; }                            QEMCY; // 10: b[0]=узел, b[1..8]=EMCY (см. GetEMCYData)
 typedef struct { BYTE slot, node, mode; }                      QNMT;  // 3
 typedef struct { BYTE slot, pad; WORD index; BYTE sub; }       QRSDO; // 5
 typedef struct { BYTE slot, len; BYTE d[9]; }                  QWSDO; // 10
@@ -434,8 +434,11 @@ static WORD WaitResponse(BYTE port, WORD cmd, WORD id, BYTE block,
             if (*pSt != DEV_PROCESSING)           // '(' — обработка не завершена
                 return CPM_NoError;
         } else if (r == CPM_Processing) {
-            if (CancelRequest(port, cmd, id) != 0)
-                return r;
+            // [оригинал] при неудаче отмены пробрасывается РЕЗУЛЬТАТ отмены
+            // (напр. CPM_UnknowCmd для классов без кадра отмены)
+            WORD c = CancelRequest(port, cmd, id);
+            if (c != 0)
+                return c;
         } else if (r == CPM_Wait) {
             if (!block)
                 return r;
@@ -447,44 +450,54 @@ static WORD WaitResponse(BYTE port, WORD cmd, WORD id, BYTE block,
 }
 
 // Пометить запись, отправить кадр, послать отмену предыдущего запроса.
+// [оригинал] результаты ComWrite и CancelRequest пробрасываются как есть
+// (ComWrite: 39/38; CancelRequest: 13 для классов без кадра отмены).
 // ignoreWriteErr: true — ошибка записи игнорируется (ScanNode, [оригинал]).
 static WORD SendMarked(BYTE port, const BYTE *frame, WORD frameLen,
                        WORD cmd, WORD recId, REQ_REC *rec, bool ignoreWriteErr)
 {
-    WORD r;
+    WORD r, c;
     if (rec)
         MarkPending(rec);
     r = ComWrite(port, frameLen, frame);
     if (r != 0 && !ignoreWriteErr)
-        return CPM_SendCmdErr;
-    if (CancelRequest(port, cmd, recId) != 0)
-        return CPM_SendCmdErr;
+        return r;
+    c = CancelRequest(port, cmd, recId);
+    if (c != 0)
+        return c;
     return CPM_NoError;
 }
 
 // «Пустая» команда (без данных в ответе): pre-check → mark/TX/cancel → (block) ждём.
+// [оригинал] non-block после успешной отправки возвращает CPM_Processing (41),
+// при доставке — байт статуса устройства.
 static WORD CmdVoid(BYTE port, BYTE cmd, WORD id, int idBytes,
                     const BYTE *params, WORD nParams,
                     REQ_REC *rec, BYTE block, bool ignoreWriteErr)
 {
-    BYTE tx[1100];
+    BYTE tx[1100], st;
     WORD n, r;
 
     if (rec && rec->flag == 1) {                  // запрос уже в полёте — дожидаемся
-        WaitResponse(port, cmd, id, block, NULL, NULL, NULL);
-        return CPM_NoError;
+        r = WaitResponse(port, cmd, id, block, &st, NULL, NULL);
+        if (r != 0)
+            return r;
+        return st;                                // [оригинал] байт статуса
     }
     n = BuildFrame(tx, cmd, id, idBytes, params, nParams);
     r = SendMarked(port, tx, n, cmd, id, rec, ignoreWriteErr);
     if (r != 0)
         return r;
-    if (block)
-        WaitResponse(port, cmd, id, block, NULL, NULL, NULL);
-    return CPM_NoError;
+    if (!block)
+        return CPM_Processing;                    // «принято, выполняется»
+    r = WaitResponse(port, cmd, id, block, &st, NULL, NULL);
+    if (r != 0)
+        return r;
+    return st;
 }
 
 // Команда с ответом: при доставке возвращает 0 и заполняет *pSt/*pLen/data.
-// Для не-block успешной отправки: 0, *pSt = 0xFF (данных ещё нет).
+// [оригинал] для не-block успешной отправки: CPM_Processing (41), *pSt = 0xFF.
 static WORD CmdData(BYTE port, BYTE cmd, WORD id, int idBytes,
                     const BYTE *params, WORD nParams,
                     REQ_REC *rec, BYTE block, bool ignoreWriteErr,
@@ -503,7 +516,7 @@ static WORD CmdData(BYTE port, BYTE cmd, WORD id, int idBytes,
         return r;
     if (block)
         return WaitResponse(port, cmd, id, block, pSt, pLen, data);
-    return CPM_NoError;
+    return CPM_Processing;
 }
 
 // Дождаться подтверждения устройства на ответ slave-мастера (0x41/0x42):
@@ -520,7 +533,8 @@ static WORD WaitAck(BYTE port, BYTE cmd)
         if (r == CPM_NoError)
             break;
         if (r == CPM_Processing) {
-            if (CancelRequest(port, cmd, 0) != 0)
+            WORD c = CancelRequest(port, cmd, 0);
+            if (c != 0)
                 break;
         } else if (r != CPM_Wait) {
             break;
@@ -536,7 +550,7 @@ static WORD WaitAck(BYTE port, BYTE cmd)
 
 static void FireEvent(BYTE slot, BYTE mask, const BYTE *p)
 {
-    WORD off = 3;
+    WORD off = 4;                                 // [оригинал] поля после p[3]=маска
     if (mask & 0x40) {                            // BootUp
         g_qBoot[g_bootHead].slot = slot;
         g_qBoot[g_bootHead].node = p[off];
@@ -544,10 +558,9 @@ static void FireEvent(BYTE slot, BYTE mask, const BYTE *p)
         g_bootHead++;
         if (g_bootHead == g_bootTail) g_bootTail++;
     }
-    if (mask & 0x20) {                            // EMCY (8 байт данных + узел)
+    if (mask & 0x20) {                            // EMCY: 9 байт как есть
         g_qEmcy[g_emcyHead].slot = slot;
-        memcpy(g_qEmcy[g_emcyHead].data, p + off, 8);
-        g_qEmcy[g_emcyHead].node = p[off + 8];
+        memcpy(g_qEmcy[g_emcyHead].b, p + off, 9);
         off += 9;
         g_emcyHead++;
         if (g_emcyHead == g_emcyTail) g_emcyTail++;
@@ -584,22 +597,26 @@ static void FireEvent(BYTE slot, BYTE mask, const BYTE *p)
         g_qXpdo[g_xpdoHead].slot = slot;
         memcpy(&g_qXpdo[g_xpdoHead].cobid, p + off, 2);
         g_qXpdo[g_xpdoHead].len = p[off + 2];
-        memcpy(g_qXpdo[g_xpdoHead].d, p + off + 3, p[off + 2] + 1);
+        memcpy(g_qXpdo[g_xpdoHead].d, p + off + 3, p[off + 2]);
         g_xpdoHead++;
         if (g_xpdoHead == g_xpdoTail) g_xpdoTail++;
     }
 }
 
-// Сегментированный SDO-чтение: класс 0x10, p[2] = 'A' (первый сегмент) или 0.
-// Ответ: [10][node]['A'|0][idx_hi][idx_lo][sub][total32][данные...]
-static void OnSdoReadSegment(BYTE port, WORD flen, const BYTE *p, REQ_REC *r)
+// Сегментированный SDO-чтение: класс 0x10, p[3] = 'A' (первый сегмент) или 0.
+// Ответ: [10][node][x]['A'|0][idx_hi][idx_lo][sub][total32][данные...]
+// [особенность оригинала] временный файл "%d_%d_%02X%02X_%02X.seg" строится
+// из (slot, node, il, ih, sub) — SDOReadFile ищет "%d_%d_%04X_%02X.seg"
+// от (порт, node, Index, SubIndex) и НЕ находит файл (номер порта != слот,
+// байты индекса переставлены).
+static void OnSdoReadSegment(BYTE port, BYTE slot, WORD flen, const BYTE *p, REQ_REC *r)
 {
     DWORD total = get_le32(p, 7);
     char name[0x32];
     FILE *f;
     BYTE frame[4];
 
-    if (p[2] == 'A') {                            // первый сегмент
+    if (p[3] == 'A') {                            // первый сегмент
         if (r->buf) { free(r->buf); r->buf = NULL; r->len = 0; }
         if (total < 0x400) {
             r->buf = (BYTE *)malloc(total + 4);
@@ -607,9 +624,7 @@ static void OnSdoReadSegment(BYTE port, WORD flen, const BYTE *p, REQ_REC *r)
             memcpy(r->buf, p + 3, 4);             // заголовок (idx+sub)
             r->len += 4;
         } else {
-            // данные > 1024 байт пишутся во временный файл
-            // "%d_%d_%02X%02X_%02X.seg" = (порт, узел, idx_hi, idx_lo, sub)
-            sprintf(name, "%d_%d_%02X%02X_%02X.seg", port, p[1], p[4], p[5], p[6]);
+            sprintf(name, "%d_%d_%02X%02X_%02X.seg", slot, p[1], p[5], p[4], p[6]);
             f = fopen(name, "wb+");               // modeCreate|ReadWrite|Binary
             if (!f) { r->status = CPM_MemAllocErr; return; }
             fclose(f);
@@ -621,7 +636,7 @@ static void OnSdoReadSegment(BYTE port, WORD flen, const BYTE *p, REQ_REC *r)
         memcpy(r->buf + r->len, p + 0x0B, flen - 0x0B);
         r->len += flen - 0x0B;
     } else {
-        sprintf(name, "%d_%d_%02X%02X_%02X.seg", port, p[1], p[4], p[5], p[6]);
+        sprintf(name, "%d_%d_%02X%02X_%02X.seg", slot, p[1], p[5], p[4], p[6]);
         f = fopen(name, "r+b");
         if (!f) { r->status = CPM_MemAllocErr; return; }
         fseek(f, 0, SEEK_END);
@@ -638,9 +653,9 @@ static void OnSdoReadSegment(BYTE port, WORD flen, const BYTE *p, REQ_REC *r)
         if (r->len == total)    { r->status = 0; return; }
     }
 
-    // данных мало — запросить следующий сегмент: {':',2,0x22,класс}
+    // данных мало — запросить следующий сегмент: {':',2,0x22,node}
     frame[0] = FRAME_MARK; frame[1] = 0x02; frame[2] = SEG_NEXT_TAG;
-    frame[3] = (BYTE)(p[0] & 0x7F);
+    frame[3] = p[1];
     r->status = DEV_PROCESSING;                   // '(' = идёт приём
     if (ComWrite(port, 4, frame) != 0)
         r->status = (BYTE)CPM_SendCmdErr;
@@ -655,6 +670,9 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
     BYTE cls = p[0];
     BYTE b = cls & 0x7F;
     REQ_REC *r;
+
+    if (b == 0 || flen == 0)                      // [оригинал] класс 0 игнорируется
+        return;
 
     if (cls & 0x80) {
         // ---------- кадр-статус ----------
@@ -701,10 +719,10 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
     }
 
     if (b == CMD_MASTER_EVENT) {
-        // событие: p[2] = маска, далее данные в порядке битов маски
+        // событие: p[3] = маска, данные с p[4] в порядке битов маски
         // (0x40 BootUp, 0x20 EMCY, 0x10 NMTErr, 0x08 ReadSDO, 0x04 WriteSDO,
         //  0x02 RemotePDO, 0x01 RxPDO)
-        BYTE mask = p[2];
+        BYTE mask = p[3];
         if (mask != 0)
             FireEvent(slot, mask, p);
         g_evt[slot * 3].data = mask;              // запись [slot][0x40]
@@ -715,9 +733,9 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
     // классы 1..42 (включая 0x10 SDO-чтение и 0x49 BootUp)
     r = PdoRec(slot, b, p[1]);
     if (r->flag == 1) {
-        if (b == CMD_SDO_READ && (p[2] == 'A' || p[2] == 0)) {
+        if (b == CMD_SDO_READ && (p[3] == 'A' || p[3] == 0)) {
             // сегментированный SDO-чтение
-            OnSdoReadSegment(port, flen, p, r);
+            OnSdoReadSegment(port, slot, flen, p, r);
         } else {
             r->len = flen - 3;
             if (r->buf) free(r->buf);
@@ -928,14 +946,15 @@ WORD CheckResponse(BYTE port, WORD cmd, WORD id,
 
 // Отмена незавершённого запроса (оригинал FUN_1800033E0).
 // Кадры: классы 1..0x2A и 0x40..0x48 — {':',3,CANCEL_TAG,cmd,id_lo};
-// 0x30..0x39 — {':',4,CANCEL_TAG,cmd,id16}. При ошибке записи (или для
-// классов без отмены) сбрасывается локальная запись — всегда по формуле
-// g_pdo, независимо от типа класса (особенность оригинала).
+// 0x30..0x39 — {':',4,CANCEL_TAG,cmd,id16}. Для классов БЕЗ кадра отмены
+// (0x2B..0x2F, 0x3A, 0x3B..0x3F, 0x49+) кадр не шлётся, запись всё равно
+// сбрасывается по формуле g_pdo (особенность оригинала), а функция
+// возвращает CPM_UnknowCmd (13) — вызывающие пробрасывают этот код.
 WORD CancelRequest(BYTE port, WORD cmd, WORD id)
 {
     BYTE slot = g_port[port].slot;
     BYTE tx[6];
-    WORD r = 0;
+    WORD r = CPM_UnknowCmd;
     REQ_REC *rec;
 
     tx[0] = FRAME_MARK;
@@ -960,7 +979,7 @@ WORD CancelRequest(BYTE port, WORD cmd, WORD id)
     rec = PdoRec(slot, cmd, id);                  // формула g_pdo для любых классов
     if (rec->buf) { free(rec->buf); rec->buf = NULL; }
     rec->len = 0; rec->status = DEV_EMPTY; rec->t0 = 0; rec->flag = 0;
-    return r;                                     // 0, если посылки не было вовсе
+    return r;                                     // 13 или результат ComWrite
 }
 
 //=========================================================================//
@@ -1059,12 +1078,14 @@ WORD CALLBACK I7565CPM_InitMaster(BYTE ComPort, BYTE Node, BYTE BaudRate, BYTE B
     tx[3] = Node;
     tx[4] = BaudRate;
     MarkPending(PdoRec(slot, CMD_INIT_MASTER, Node));
-    if (ComWrite(ComPort, 5, tx) != 0)
-        return CPM_SendCmdErr;
+    r = ComWrite(ComPort, 5, tx);
+    if (r != 0)
+        return r;
 
     StartRxThread(ComPort);
-    if (CancelRequest(ComPort, CMD_INIT_MASTER, Node) != 0)
-        return CPM_SendCmdErr;
+    r = CancelRequest(ComPort, CMD_INIT_MASTER, Node);
+    if (r != 0)
+        return r;
 
     if (BlockMode) {
         for (;;) {
@@ -1073,8 +1094,9 @@ WORD CALLBACK I7565CPM_InitMaster(BYTE ComPort, BYTE Node, BYTE BaudRate, BYTE B
                 if (st == 0) break;
                 if (st != DEV_PROCESSING) return st;
             } else if (r == CPM_Processing) {
-                if (CancelRequest(ComPort, CMD_INIT_MASTER, Node) != 0)
-                    return CPM_SendCmdErr;
+                WORD c = CancelRequest(ComPort, CMD_INIT_MASTER, Node);
+                if (c != 0)
+                    return c;
                 Sleep(1);
                 continue;
             } else if (r != CPM_Wait) {
@@ -1169,14 +1191,16 @@ WORD CALLBACK I7565CPM_GetCANStatus(BYTE ComPort, BYTE *bStatus)
 
     {
         BYTE tx[4];
+        WORD c;
         tx[0] = FRAME_MARK; tx[1] = 2;
         tx[2] = CMD_GET_CAN_STATUS; tx[3] = 0;
         MarkPending(PdoRec(g_port[ComPort].slot, CMD_GET_CAN_STATUS, node));
         r = ComWrite(ComPort, 4, tx);
         if (r != 0)
             return r;
-        if (CancelRequest(ComPort, CMD_GET_CAN_STATUS, node) != 0)
-            return CPM_SendCmdErr;
+        c = CancelRequest(ComPort, CMD_GET_CAN_STATUS, node);
+        if (c != 0)
+            return c;
     }
 
     for (;;) {
@@ -1185,8 +1209,9 @@ WORD CALLBACK I7565CPM_GetCANStatus(BYTE ComPort, BYTE *bStatus)
             if (st != DEV_PROCESSING)
                 return CPM_NoError;
         } else if (r == CPM_Processing) {
-            if (CancelRequest(ComPort, CMD_GET_CAN_STATUS, node) != 0)
-                return r;
+            WORD c = CancelRequest(ComPort, CMD_GET_CAN_STATUS, node);
+            if (c != 0)
+                return c;
         } else if (r != CPM_Wait) {
             return r;
         }
@@ -1204,7 +1229,8 @@ WORD CALLBACK I7565CPM_SetMasterMode(BYTE ComPort, BYTE Mode, BYTE BlockMode)
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    return CmdVoid(ComPort, CMD_SET_MASTER_MODE, node, 1, &Mode, 1,
+    // TX без байта узла: {':',2,0x06,Mode} (запись ожидания — по node)
+    return CmdVoid(ComPort, CMD_SET_MASTER_MODE, node, 0, &Mode, 1,
                    PdoRec(g_port[ComPort].slot, CMD_SET_MASTER_MODE, node),
                    BlockMode, false);
 }
@@ -1221,7 +1247,8 @@ WORD CALLBACK I7565CPM_GetMasterMode(BYTE ComPort, BYTE *Mode, BYTE BlockMode)
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    r = CmdData(ComPort, CMD_GET_MASTER_MODE, node, 1, NULL, 0,
+    // TX без байта узла: {':',1,0x07}
+    r = CmdData(ComPort, CMD_GET_MASTER_MODE, node, 0, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_MASTER_MODE, node),
                 BlockMode, false, data, &len, &st);
     if (r == 0 && st == 0)
@@ -1241,7 +1268,8 @@ WORD CALLBACK I7565CPM_GetFirmwareVersion(BYTE ComPort, WORD *Fir_Ver, BYTE Bloc
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    r = CmdData(ComPort, CMD_GET_FIRMWARE_VER, node, 1, NULL, 0,
+    // TX без байта узла: {':',1,0x05}
+    r = CmdData(ComPort, CMD_GET_FIRMWARE_VER, node, 0, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_FIRMWARE_VER, node),
                 BlockMode, false, data, &len, &st);
     if (r == 0 && st == 0)
@@ -1267,15 +1295,18 @@ static void ClearNodeRecords(BYTE slot, BYTE node)
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_AddNode
-// [особенность оригинала] в pre-check Processing -> отмена без проверки
-// результата и выход (новая команда не отправляется).
+// [семантика оригинала, из asm 0x4650] pre-check (flag==1): доставка ->
+// возвращается БАЙТ СТАТУСА; Processing -> отмена, при успехе -> CPM_Wait(40);
+// Wait+non-block -> 40. Отправка: ComWrite/отмена пробрасываются;
+// non-block -> CPM_Processing (41); block-цикл: доставка со статусом '('
+// продолжает ожидание, иначе возвращается статус.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_AddNode(BYTE ComPort, BYTE Node, BYTE AddMode,
                                WORD DelayTime, WORD ResTimeout, BYTE BlockMode)
 {
     BYTE slot, node, st, pl[5], data[1100];
     DWORD len;
-    WORD r;
+    WORD r, c;
     REQ_REC *rec;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
@@ -1286,18 +1317,55 @@ WORD CALLBACK I7565CPM_AddNode(BYTE ComPort, BYTE Node, BYTE AddMode,
     if (rec->flag == 1) {
         for (;;) {
             r = CheckResponse(ComPort, CMD_ADD_NODE, Node, &st, &len, data);
-            if (r == CPM_NoError) break;
-            if (r == CPM_Processing) { CancelRequest(ComPort, CMD_ADD_NODE, Node); break; }
-            if (r != CPM_Wait || !BlockMode) break;
+            if (r == CPM_NoError)
+                return st;                        // доставка -> байт статуса
+            if (r == CPM_Processing) {
+                c = CancelRequest(ComPort, CMD_ADD_NODE, Node);
+                if (c != 0)
+                    return c;
+                return CPM_Wait;                  // отмена успешна -> 40
+            }
+            if (r != CPM_Wait)
+                return r;
+            if (!BlockMode)
+                return CPM_Wait;
             Sleep(1);
         }
-        return CPM_NoError;
     }
 
     pl[0] = AddMode;
     put_le16(pl, 1, DelayTime);
     put_le16(pl, 3, ResTimeout);
-    return CmdVoid(ComPort, CMD_ADD_NODE, Node, 1, pl, 5, rec, BlockMode, false);
+    {
+        BYTE tx[16];
+        WORD n;
+        n = BuildFrame(tx, CMD_ADD_NODE, Node, 1, pl, 5);
+        MarkPending(rec);
+        r = ComWrite(ComPort, n, tx);
+        if (r != 0)
+            return r;
+        c = CancelRequest(ComPort, CMD_ADD_NODE, Node);
+        if (c != 0)
+            return c;
+        if (!BlockMode)
+            return CPM_Processing;                // 41
+    }
+    for (;;) {
+        r = CheckResponse(ComPort, CMD_ADD_NODE, Node, &st, &len, data);
+        if (r == CPM_NoError) {
+            if (st != DEV_PROCESSING)
+                return st;
+        } else if (r == CPM_Processing) {
+            c = CancelRequest(ComPort, CMD_ADD_NODE, Node);
+            if (c != 0)
+                return c;
+            Sleep(1);
+            continue;
+        } else if (r != CPM_Wait) {
+            return r;
+        }
+        Sleep(1);
+    }
 }
 
 //*****************************************************************************
@@ -1355,12 +1423,13 @@ WORD CALLBACK I7565CPM_DelayAndResponseTimeout(BYTE ComPort, BYTE Node,
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_ScanNode (id записи = 0)
 // *NodeList: 16 байт, бит i = узел i+1 присутствует. [оригинал] результат
-// записи игнорируется.
+// ComWrite игнорируется; non-block -> CPM_Processing (41); доставка ->
+// байт статуса.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_ScanNode(BYTE ComPort, BYTE S_Node, BYTE E_Node,
                                 BYTE *NodeList, BYTE BlockMode)
 {
-    BYTE node, tx[8];
+    BYTE node, tx[8], st;
     WORD n, r;
     REQ_REC *rec;
 
@@ -1369,11 +1438,13 @@ WORD CALLBACK I7565CPM_ScanNode(BYTE ComPort, BYTE S_Node, BYTE E_Node,
     rec = PdoRec(g_port[ComPort].slot, CMD_SCAN_NODE, 0);
 
     if (rec->flag == 1) {                         // запрос уже в полёте
-        WaitResponse(ComPort, CMD_SCAN_NODE, 0, BlockMode, NULL, NULL, NodeList);
-        return CPM_NoError;
+        r = WaitResponse(ComPort, CMD_SCAN_NODE, 0, BlockMode, &st, NULL, NodeList);
+        if (r != 0)
+            return r;
+        return st;
     }
 
-    {                                             // [оригинал] результат записи игнорируется
+    {
         BYTE pl[2];
         pl[0] = S_Node;
         pl[1] = E_Node;
@@ -1382,9 +1453,12 @@ WORD CALLBACK I7565CPM_ScanNode(BYTE ComPort, BYTE S_Node, BYTE E_Node,
     r = SendMarked(ComPort, tx, n, CMD_SCAN_NODE, 0, rec, true);
     if (r != 0)
         return r;
-    if (BlockMode)
-        WaitResponse(ComPort, CMD_SCAN_NODE, 0, BlockMode, NULL, NULL, NodeList);
-    return CPM_NoError;
+    if (!BlockMode)
+        return CPM_Processing;                    // [оригинал] 41
+    r = WaitResponse(ComPort, CMD_SCAN_NODE, 0, BlockMode, &st, NULL, NodeList);
+    if (r != 0)
+        return r;
+    return st;
 }
 
 //*****************************************************************************
@@ -1392,7 +1466,7 @@ WORD CALLBACK I7565CPM_ScanNode(BYTE ComPort, BYTE S_Node, BYTE E_Node,
 //*****************************************************************************
 WORD CALLBACK I7565CPM_GetNodeList(BYTE ComPort, BYTE *NodeList, BYTE BlockMode)
 {
-    BYTE node, tx[8];
+    BYTE node, tx[8], st;
     WORD n, r;
     REQ_REC *rec;
 
@@ -1401,17 +1475,22 @@ WORD CALLBACK I7565CPM_GetNodeList(BYTE ComPort, BYTE *NodeList, BYTE BlockMode)
     rec = PdoRec(g_port[ComPort].slot, CMD_GET_NODE_LIST, 0);
 
     if (rec->flag == 1) {
-        WaitResponse(ComPort, CMD_GET_NODE_LIST, 0, BlockMode, NULL, NULL, NodeList);
-        return CPM_NoError;
+        r = WaitResponse(ComPort, CMD_GET_NODE_LIST, 0, BlockMode, &st, NULL, NodeList);
+        if (r != 0)
+            return r;
+        return st;
     }
 
     n = BuildFrame(tx, CMD_GET_NODE_LIST, 0, 0, NULL, 0);
     r = SendMarked(ComPort, tx, n, CMD_GET_NODE_LIST, 0, rec, false);
     if (r != 0)
         return r;
-    if (BlockMode)
-        WaitResponse(ComPort, CMD_GET_NODE_LIST, 0, BlockMode, NULL, NULL, NodeList);
-    return CPM_NoError;
+    if (!BlockMode)
+        return CPM_Processing;
+    r = WaitResponse(ComPort, CMD_GET_NODE_LIST, 0, BlockMode, &st, NULL, NodeList);
+    if (r != 0)
+        return r;
+    return st;
 }
 
 //*****************************************************************************
@@ -1487,9 +1566,11 @@ WORD CALLBACK I7565CPM_NMTHeartbeat(BYTE ComPort, BYTE Node, WORD ProduceTime,
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_SDOReadData
-// Ответ: [10][node][flag][idx_hi][idx_lo][sub][данные]; flag&0x80 = SDO abort
-// (тогда *RDLen = 4, *RData = код abort). Ответы >1024 байт принимаются
-// сегментами (см. OnSdoReadSegment) и читаются через I7565CPM_SDOReadFile.
+// Ответ: [10][node][x][flag][idx_hi][idx_lo][sub][данные]; flag 0x80 = SDO
+// abort (тогда *RDLen = 4, *RData = код abort, возврат CPM_Abort (25)).
+// Доставка со статусом != 0 возвращает этот статус. Ответы >1024 байт
+// принимаются сегментами (см. OnSdoReadSegment) и читаются через
+// I7565CPM_SDOReadFile.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_SDOReadData(BYTE ComPort, BYTE Node, WORD Index, BYTE SubIndex,
                                    DWORD *RDLen, BYTE *RData, BYTE BlockMode)
@@ -1505,10 +1586,13 @@ WORD CALLBACK I7565CPM_SDOReadData(BYTE ComPort, BYTE Node, WORD Index, BYTE Sub
     r = CmdData(ComPort, CMD_SDO_READ, Node, 1, pl, 3,
                 PdoRec(g_port[ComPort].slot, CMD_SDO_READ, Node),
                 BlockMode, false, data, &len, &st);
+    if (r == 0 && st != 0)
+        return st;                                // [оригинал] статус устройства
     if (r == 0 && st == 0) {
         if (data[0] == 0x80) {                    // SDO abort
             *RDLen = 4;
             memcpy(RData, data + 4, 4);
+            return CPM_Abort;                     // [оригинал] 25
         } else {
             *RDLen = len;
             if (len < 0x400) {
@@ -1522,7 +1606,9 @@ WORD CALLBACK I7565CPM_SDOReadData(BYTE ComPort, BYTE Node, WORD Index, BYTE Sub
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_SDOWriteData
-// Запрос: {':',TDLen+7,0x11,Node,LE16(Index),Sub,LE16(TDLen),данные}
+// Запрос: {':',TDLen+7,0x11,Node,LE16(Index),Sub,LE16(TDLen),данные}.
+// [оригинал] запись помечается (flag=1) ДО отправки; ComWrite и отмена
+// пробрасываются; разбор ответа только при доставке со статусом 0.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_SDOWriteData(BYTE ComPort, BYTE Node, WORD Index, BYTE SubIndex,
                                     DWORD TDLen, BYTE *TData,
@@ -1530,7 +1616,7 @@ WORD CALLBACK I7565CPM_SDOWriteData(BYTE ComPort, BYTE Node, WORD Index, BYTE Su
 {
     BYTE node, st, data[1100];
     DWORD len;
-    WORD r;
+    WORD r, c;
     BYTE *tx;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
@@ -1548,12 +1634,14 @@ WORD CALLBACK I7565CPM_SDOWriteData(BYTE ComPort, BYTE Node, WORD Index, BYTE Su
     put_le16(tx, 7, (WORD)TDLen);
     memcpy(tx + 9, TData, TDLen);
 
+    MarkPending(PdoRec(g_port[ComPort].slot, CMD_SDO_WRITE, Node));
     r = ComWrite(ComPort, (WORD)(TDLen + 9), tx);
     free(tx);
     if (r != 0)
-        return CPM_SendCmdErr;
-    if (CancelRequest(ComPort, CMD_SDO_WRITE, Node) != 0)
-        return CPM_SendCmdErr;
+        return r;
+    c = CancelRequest(ComPort, CMD_SDO_WRITE, Node);
+    if (c != 0)
+        return c;
 
     st = DEV_EMPTY;
     len = 0;
@@ -1628,8 +1716,8 @@ WORD CALLBACK I7565CPM_PDOWrite_Fast(BYTE ComPort, WORD Cobid, BYTE Offset,
     tx[1] = (BYTE)(DLen + 6);
     tx[2] = CMD_PDO_WRITE;
     put_le16(tx, 3, Cobid);
-    tx[5] = DLen;                                 // [BUG-original №2] свап с Offset
-    tx[6] = Offset;
+    tx[5] = Offset;                               // порядок как в PDOWrite (свапа нет)
+    tx[6] = DLen;
     memcpy(tx + 7, Data, DLen);
     tx[7 + DLen] = 1;
     r = ComWrite(ComPort, (WORD)(DLen + 8), tx);
@@ -1704,22 +1792,26 @@ WORD CALLBACK I7565CPM_SetPDORemotePolling(BYTE ComPort, BYTE PDOCnt, WORD *Cobi
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_GetPDOLastData
-// Ответ: [флаг (0xFF = нет данных)][данные PDO]
+// Ответ: [флаг (0xFF = нет данных)][данные PDO]. [оригинал] доставка со
+// статусом != 0 возвращает статус; флаг 0xFF при статусе 0 -> CPM_DataEmpty.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_GetPDOLastData(BYTE ComPort, WORD Cobid, BYTE *IsNew,
                                       BYTE *DLen, BYTE *RData, BYTE BlockMode)
 {
-    BYTE node, st, pl[2], data[1100];
+    BYTE node, st, data[1100];
     DWORD len;
     WORD r;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    put_le16(pl, 0, Cobid);
-    r = CmdData(ComPort, CMD_GET_PDO_LAST_DATA, Cobid, 2, pl, 2,
+    r = CmdData(ComPort, CMD_GET_PDO_LAST_DATA, Cobid, 2, NULL, 0,
                 SdoRec(g_port[ComPort].slot, CMD_GET_PDO_LAST_DATA, Cobid),
                 BlockMode, false, data, &len, &st);
-    if (r == 0 && st == 0 && data[0] != 0xFF) {
+    if (r == 0 && st != 0)
+        return st;                                // [оригинал] статус устройства
+    if (r == 0 && st == 0) {
+        if (data[0] == 0xFF)
+            return CPM_DataEmpty;                 // [оригинал] 15
         *IsNew = data[0];
         *DLen = (BYTE)(len - 1);
         memcpy(RData, data + 1, len - 1);
@@ -1740,7 +1832,7 @@ WORD CALLBACK I7565CPM_GetMultiPDOData(BYTE ComPort, BYTE PDOCnt, WORD *Cobid,
     BYTE node, st, tx[64], buf[512];
     BYTE n = PDOCnt;
     DWORD len;
-    WORD i, r;
+    WORD i, r, c;
     REQ_REC *rec;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
@@ -1765,29 +1857,32 @@ WORD CALLBACK I7565CPM_GetMultiPDOData(BYTE ComPort, BYTE PDOCnt, WORD *Cobid,
     for (i = 0; i < n; i++)
         put_le16(tx, 4 + i * 2, Cobid[i]);
     MarkPending(rec);
-    if (ComWrite(ComPort, (WORD)((n + 2) * 2), tx) != 0)
-        return CPM_SendCmdErr;
-    if (CancelRequest(ComPort, CMD_GET_MULTI_PDO, 0) != 0)
-        return CPM_SendCmdErr;
+    r = ComWrite(ComPort, (WORD)((n + 2) * 2), tx);
+    if (r != 0)
+        return r;
+    c = CancelRequest(ComPort, CMD_GET_MULTI_PDO, 0);
+    if (c != 0)
+        return c;
+    if (!BlockMode)
+        return CPM_Processing;                    // [оригинал] 41
 
-    if (BlockMode) {
-        for (;;) {
-            r = CheckResponse(ComPort, CMD_GET_MULTI_PDO, 0, &st, &len, buf);
-            if (r == CPM_NoError) break;
-            if (r == CPM_Processing) {
-                if (CancelRequest(ComPort, CMD_GET_MULTI_PDO, 0) != 0)
-                    return CPM_SendCmdErr;
-                Sleep(1);
-                continue;
-            }
-            if (r != CPM_Wait) return r;
+    for (;;) {
+        r = CheckResponse(ComPort, CMD_GET_MULTI_PDO, 0, &st, &len, buf);
+        if (r == CPM_NoError) break;
+        if (r == CPM_Processing) {
+            c = CancelRequest(ComPort, CMD_GET_MULTI_PDO, 0);
+            if (c != 0)
+                return c;
             Sleep(1);
+            continue;
         }
-        if (st == 0) {
-            memcpy(IsNew, buf + 1, n);
-            memcpy(DLen, buf + 1 + n, n);
-            memcpy(Data, buf + 1 + n * 2, len - n * 2 - 1);
-        }
+        if (r != CPM_Wait) return r;
+        Sleep(1);
+    }
+    if (st == 0) {
+        memcpy(IsNew, buf + 1, n);
+        memcpy(DLen, buf + 1 + n, n);
+        memcpy(Data, buf + 1 + n * 2, len - n * 2 - 1);
     }
     return CPM_NoError;
 }
@@ -1842,28 +1937,52 @@ WORD CALLBACK I7565CPM_InstallPDO(BYTE ComPort, BYTE Node, WORD Cobid, BYTE RxTx
     put_le16(pl, 0, Cobid);
     pl[2] = RxTx;
     put_le16(pl, 3, PDO_No);
-    return CmdVoid(ComPort, CMD_INSTALL_PDO, Node, 1, pl, 6,
+    return CmdVoid(ComPort, CMD_INSTALL_PDO, Node, 1, pl, 5,
                    PdoRec(g_port[ComPort].slot, CMD_INSTALL_PDO, Node),
                    BlockMode, false);
 }
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_DynamicPDO
+// TX: {':',10,0x33,Node,LE16(Cobid),RxTx,Entry,LE32(EntryData)} — в кадре
+// идёт ПАРАМЕТР Node, запись ожидания и отмена — по Cobid.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_DynamicPDO(BYTE ComPort, BYTE Node, WORD Cobid, BYTE RxTx,
                                   BYTE Entry, DWORD EntryData, BYTE BlockMode)
 {
-    BYTE node, pl[7];
-    WORD r;
+    BYTE node, st, pl[8], tx[12];
+    WORD n, r, c;
+    REQ_REC *rec;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    pl[0] = RxTx;
-    pl[1] = Entry;
-    put_le32(pl, 2, EntryData);
-    return CmdVoid(ComPort, CMD_DYNAMIC_PDO, Cobid, 2, pl, 7,
-                   SdoRec(g_port[ComPort].slot, CMD_DYNAMIC_PDO, Cobid),
-                   BlockMode, false);
+    rec = SdoRec(g_port[ComPort].slot, CMD_DYNAMIC_PDO, Cobid);
+
+    if (rec->flag == 1) {                         // запрос уже в полёте
+        r = WaitResponse(ComPort, CMD_DYNAMIC_PDO, Cobid, BlockMode, &st, NULL, NULL);
+        if (r != 0)
+            return r;
+        return st;
+    }
+
+    put_le16(pl, 0, Cobid);
+    pl[2] = RxTx;
+    pl[3] = Entry;
+    put_le32(pl, 4, EntryData);
+    n = BuildFrame(tx, CMD_DYNAMIC_PDO, Node, 1, pl, 8);
+    MarkPending(rec);
+    r = ComWrite(ComPort, n, tx);
+    if (r != 0)
+        return r;
+    c = CancelRequest(ComPort, CMD_DYNAMIC_PDO, Cobid);
+    if (c != 0)
+        return c;
+    if (!BlockMode)
+        return CPM_Processing;
+    r = WaitResponse(ComPort, CMD_DYNAMIC_PDO, Cobid, BlockMode, &st, NULL, NULL);
+    if (r != 0)
+        return r;
+    return st;
 }
 
 //*****************************************************************************
@@ -1897,16 +2016,17 @@ WORD CALLBACK I7565CPM_ChangePDOID(BYTE ComPort, WORD Old_Cobid, WORD New_Cobid,
         return r;
     put_le16(pl, 0, Old_Cobid);
     put_le16(pl, 2, New_Cobid);
-    return CmdVoid(ComPort, CMD_CHANGE_PDO_ID, New_Cobid, 2, pl, 4,
+    // TX без id-байта: {':',5,0x32,LE16(Old),LE16(New)}; запись — по New
+    return CmdVoid(ComPort, CMD_CHANGE_PDO_ID, New_Cobid, 0, pl, 4,
                    SdoRec(g_port[ComPort].slot, CMD_CHANGE_PDO_ID, New_Cobid),
                    BlockMode, false);
 }
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_GetPDOMapInfo
-// Ответ: [LE16(PDONo)][RxTx][TxType][LE16(EventTimer)][EntryCnt][map×LE32]
-// [BUG-original №1] запись flag помечается на 1 запись дальше, чем её читает
-// CheckResponse => ответ отбрасывается, block-режим всегда по таймауту.
+// Ответ: [LE16(PDONo)][RxTx][TxType][LE16(EventTimer)][EntryCnt][map×LE32].
+// Запись одна (mark и wait по одному COB-ID); [оригинал] non-block после
+// отправки -> CPM_Processing (41), доставка со статусом != 0 -> статус.
 //*****************************************************************************
 WORD CALLBACK I7565CPM_GetPDOMapInfo(BYTE ComPort, WORD Cobid, WORD *PDONo, BYTE *RxTx,
                                      BYTE *Tx_Type, WORD *Event_Timer, BYTE *Entry_Cnt,
@@ -1914,19 +2034,18 @@ WORD CALLBACK I7565CPM_GetPDOMapInfo(BYTE ComPort, WORD Cobid, WORD *PDONo, BYTE
 {
     BYTE slot, node, st, tx[5], data[1100];
     DWORD len;
-    WORD r;
-    REQ_REC *mark, *wait;
+    WORD r, c;
+    REQ_REC *rec;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
     slot = g_port[ComPort].slot;
-    // [BUG-original №1] смещение cobid+1 вместо cobid
-    mark = &g_sdo[((DWORD)slot * 11 + (CMD_GET_PDO_MAP_INFO - 0x30)) * 2047 +
-                  ((Cobid + 1) & 0xFFFF)];
-    wait = SdoRec(slot, CMD_GET_PDO_MAP_INFO, Cobid);
+    rec = SdoRec(slot, CMD_GET_PDO_MAP_INFO, Cobid);
 
-    if (wait->flag == 1) {
+    if (rec->flag == 1) {
         r = WaitResponse(ComPort, CMD_GET_PDO_MAP_INFO, Cobid, BlockMode, &st, &len, data);
+        if (r == 0 && st != 0)
+            return st;
         if (r == 0 && st == 0)
             goto parse;
         return r;
@@ -1935,16 +2054,20 @@ WORD CALLBACK I7565CPM_GetPDOMapInfo(BYTE ComPort, WORD Cobid, WORD *PDONo, BYTE
     tx[0] = FRAME_MARK; tx[1] = 3;
     tx[2] = CMD_GET_PDO_MAP_INFO;
     put_le16(tx, 3, Cobid);
-    MarkPending(mark);                            // [BUG-original №1] +1 запись
-    if (ComWrite(ComPort, 5, tx) != 0)
-        return CPM_SendCmdErr;
-    if (CancelRequest(ComPort, CMD_GET_PDO_MAP_INFO, Cobid) != 0)
-        return CPM_SendCmdErr;
-    if (!BlockMode)
-        return CPM_NoError;
-    r = WaitResponse(ComPort, CMD_GET_PDO_MAP_INFO, Cobid, BlockMode, &st, &len, data);
-    if (r != 0 || st != 0)
+    MarkPending(rec);
+    r = ComWrite(ComPort, 5, tx);
+    if (r != 0)
         return r;
+    c = CancelRequest(ComPort, CMD_GET_PDO_MAP_INFO, Cobid);
+    if (c != 0)
+        return c;
+    if (!BlockMode)
+        return CPM_Processing;                    // [оригинал] 41
+    r = WaitResponse(ComPort, CMD_GET_PDO_MAP_INFO, Cobid, BlockMode, &st, &len, data);
+    if (r != 0)
+        return r;
+    if (st != 0)
+        return st;
 parse:
     *PDONo = get_le16(data, 0);
     *RxTx = data[2];
@@ -1952,7 +2075,7 @@ parse:
     *Event_Timer = get_le16(data, 4);
     *Entry_Cnt = data[6];
     memcpy(Map_Data, data + 7, *Entry_Cnt * 4);
-    return r;
+    return CPM_NoError;
 }
 
 //*****************************************************************************
@@ -1975,7 +2098,7 @@ WORD CALLBACK I7565CPM_InstallPDO_List(BYTE ComPort, BYTE Node, WORD Cobid, BYTE
     pl[8] = EntryUse;
     for (i = 0; i < EntryUse; i++)
         put_le32(pl, 9 + i * 4, EntryData[i]);
-    return CmdVoid(ComPort, CMD_INSTALL_PDO_LIST, Node, 1, pl, (WORD)(7 + EntryUse * 4),
+    return CmdVoid(ComPort, CMD_INSTALL_PDO_LIST, Node, 1, pl, (WORD)(9 + EntryUse * 4),
                    PdoRec(g_port[ComPort].slot, CMD_INSTALL_PDO_LIST, Node),
                    BlockMode, false);
 }
@@ -2008,9 +2131,8 @@ WORD CALLBACK I7565CPM_PDOUseEntry(BYTE ComPort, WORD Cobid, BYTE Entry, BYTE Bl
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    put_le16(pl, 0, Cobid);
-    pl[2] = Entry;
-    return CmdVoid(ComPort, CMD_PDO_USE_ENTRY, Cobid, 2, pl, 2,
+    pl[0] = Entry;                                // TX: {':',4,0x34,LE16(Cobid),Entry}
+    return CmdVoid(ComPort, CMD_PDO_USE_ENTRY, Cobid, 2, pl, 1,
                    SdoRec(g_port[ComPort].slot, CMD_PDO_USE_ENTRY, Cobid),
                    BlockMode, false);
 }
@@ -2025,9 +2147,8 @@ WORD CALLBACK I7565CPM_PDOTxType(BYTE ComPort, WORD Cobid, BYTE Tx_Type, BYTE Bl
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    put_le16(pl, 0, Cobid);
-    pl[2] = Tx_Type;
-    return CmdVoid(ComPort, CMD_PDO_TX_TYPE, Cobid, 2, pl, 2,
+    pl[0] = Tx_Type;                              // TX: {':',4,0x35,LE16(Cobid),TxType}
+    return CmdVoid(ComPort, CMD_PDO_TX_TYPE, Cobid, 2, pl, 1,
                    SdoRec(g_port[ComPort].slot, CMD_PDO_TX_TYPE, Cobid),
                    BlockMode, false);
 }
@@ -2042,9 +2163,8 @@ WORD CALLBACK I7565CPM_PDOEventTimer(BYTE ComPort, WORD Cobid, WORD Timer, BYTE 
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    put_le16(pl, 0, Cobid);
-    put_le16(pl, 2, Timer);
-    return CmdVoid(ComPort, CMD_PDO_EVENT_TIMER, Cobid, 2, pl, 3,
+    put_le16(pl, 0, Timer);                       // TX: {':',5,0x36,LE16(Cobid),LE16(Timer)}
+    return CmdVoid(ComPort, CMD_PDO_EVENT_TIMER, Cobid, 2, pl, 2,
                    SdoRec(g_port[ComPort].slot, CMD_PDO_EVENT_TIMER, Cobid),
                    BlockMode, false);
 }
@@ -2059,9 +2179,8 @@ WORD CALLBACK I7565CPM_PDOInhibitTime(BYTE ComPort, WORD Cobid, WORD Time, BYTE 
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
-    put_le16(pl, 0, Cobid);
-    put_le16(pl, 2, Time);
-    return CmdVoid(ComPort, CMD_PDO_INHIBIT_TIME, Cobid, 2, pl, 3,
+    put_le16(pl, 0, Time);                        // TX: {':',5,0x3A,LE16(Cobid),LE16(Time)}
+    return CmdVoid(ComPort, CMD_PDO_INHIBIT_TIME, Cobid, 2, pl, 2,
                    SdoRec(g_port[ComPort].slot, CMD_PDO_INHIBIT_TIME, Cobid),
                    BlockMode, false);
 }
@@ -2397,10 +2516,13 @@ WORD CALLBACK I7565CPM_GetBootUpNodeAfterAdd(BYTE *ComPort, BYTE *Node)
 
 WORD CALLBACK I7565CPM_GetEMCYData(BYTE *ComPort, BYTE *Node, BYTE *Data)
 {
+    // [особенность оригинала] FireEvent копирует 9 байт кадра «как есть»,
+    // а геттер трактует b[0] как узел и b[1..8] как данные — реальный
+    // порядок полей в кадре: [узел][8 байт EMCY].
     if (g_emcyTail != g_emcyHead) {
         BYTE slot = g_qEmcy[g_emcyTail].slot;
-        *Node = g_qEmcy[g_emcyTail].node;
-        memcpy(Data, g_qEmcy[g_emcyTail].data, 8);
+        *Node = g_qEmcy[g_emcyTail].b[0];
+        memcpy(Data, &g_qEmcy[g_emcyTail].b[1], 8);
         g_emcyTail++;
         return PopEventPort(slot, ComPort);
     }
@@ -2434,14 +2556,16 @@ WORD CALLBACK I7565CPM_GetMasterReadSDOEvent(BYTE *ComPort, WORD *Index, BYTE *S
 WORD CALLBACK I7565CPM_GetMasterWriteSDOEvent(BYTE *ComPort, WORD *Index, BYTE *SubIndex,
                                               BYTE *WLen, BYTE *WData)
 {
+    // [особенность оригинала] геттер читает индекс/сабиндекс со смещения 1:
+    // d[0] пропускается, idx = d[1..2], sub = d[3], данные = d[4..]
     if (g_wsdoTail != g_wsdoHead) {
         BYTE slot = g_qWsdo[g_wsdoTail].slot;
         BYTE L = g_qWsdo[g_wsdoTail].len;
         BYTE *d = g_qWsdo[g_wsdoTail].d;
         *WLen = (BYTE)(L - 4);
-        *Index = get_le16(d, 0);
-        *SubIndex = d[2];
-        memcpy(WData, d + 3, *WLen);
+        *Index = get_le16(d, 1);
+        *SubIndex = d[3];
+        memcpy(WData, d + 4, *WLen);
         g_wsdoTail++;
         return PopEventPort(slot, ComPort);
     }
@@ -2483,13 +2607,13 @@ WORD CALLBACK I7565CPM_ResponseMasterSDO(BYTE ComPort, BYTE ResType, WORD Index,
 {
     BYTE slot, node, tx[11];
     EVT_REC *e;
-    WORD r;
+    WORD r, c;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
     slot = g_port[ComPort].slot;
     if (ResType == 0 && (Len < 1 || Len > 4))
-        return CPM_NoError;                       // оригинал молча выходит
+        return CPM_DataLenErr;                    // [оригинал] 36
 
     tx[0] = FRAME_MARK; tx[1] = 9; tx[2] = CMD_RESP_MASTER_SDO;
     if (ResType == 0)
@@ -2505,9 +2629,10 @@ WORD CALLBACK I7565CPM_ResponseMasterSDO(BYTE ComPort, BYTE ResType, WORD Index,
     e->t0 = GetTickCount();
     r = ComWrite(ComPort, 11, tx);
     if (r != 0)
-        return CPM_SendCmdErr;
-    if (CancelRequest(ComPort, CMD_RESP_MASTER_SDO, 0) != 0)
-        return CPM_SendCmdErr;
+        return r;
+    c = CancelRequest(ComPort, CMD_RESP_MASTER_SDO, 0);
+    if (c != 0)
+        return c;
     return WaitAck(ComPort, CMD_RESP_MASTER_SDO);
 }
 
@@ -2515,7 +2640,7 @@ WORD CALLBACK I7565CPM_ResponseMasterPDO(BYTE ComPort, WORD CobId, BYTE Len, BYT
 {
     BYTE slot, node, tx[14];
     EVT_REC *e;
-    WORD r;
+    WORD r, c;
 
     if ((r = CheckMaster(ComPort, &node)) != 0)
         return r;
@@ -2533,9 +2658,10 @@ WORD CALLBACK I7565CPM_ResponseMasterPDO(BYTE ComPort, WORD CobId, BYTE Len, BYT
     e->t0 = GetTickCount();
     r = ComWrite(ComPort, (WORD)(Len + 6), tx);
     if (r != 0)
-        return CPM_SendCmdErr;
-    if (CancelRequest(ComPort, CMD_RESP_MASTER_PDO, 0) != 0)
-        return CPM_SendCmdErr;
+        return r;
+    c = CancelRequest(ComPort, CMD_RESP_MASTER_PDO, 0);
+    if (c != 0)
+        return c;
     return WaitAck(ComPort, CMD_RESP_MASTER_PDO);
 }
 
@@ -2571,11 +2697,13 @@ WORD CALLBACK I7565CPM_EDS_Load(BYTE ComPort, BYTE Node, char *FilePath,
     ep->timeout = ResTimeout;
 
     if (!BlockMode) {
-        if (g_syncStatus[slot] != 0) {
-            if (g_syncStatus[slot] == DEV_PROCESSING)
-                return CPM_Processing;            // уже выполняется (async)
+        // [asm 0xba31] статус читается ДО KillSyncThread; '(' -> CPM_Wait (40)
+        WORD saved = g_syncStatus[slot];
+        if (saved != 0) {
+            if (saved == DEV_PROCESSING)
+                return CPM_Wait;                  // 40 — уже выполняется (async)
             KillSyncThread(ComPort);
-            return g_syncStatus[slot];
+            return saved;
         }
         if (g_syncThread[slot] == 0) {
             g_syncStatus[slot] = DEV_PROCESSING;
@@ -2584,20 +2712,23 @@ WORD CALLBACK I7565CPM_EDS_Load(BYTE ComPort, BYTE Node, char *FilePath,
             return CPM_NoError;
         }
     } else {
-        if (g_syncStatus[slot] == DEV_PROCESSING) {
+        WORD saved = g_syncStatus[slot];
+        if (saved == DEV_PROCESSING) {
             while (g_syncStatus[slot] == DEV_PROCESSING)
                 Sleep(1);
+            saved = g_syncStatus[slot];           // перечитать итог конфигурации
             KillSyncThread(ComPort);
-            return g_syncStatus[slot];
+            return saved;
         }
-        if (g_syncStatus[slot] != 0) {
+        if (saved != 0) {
+            // [оригинал] «липкий» статус: 50/51… держится до следующего запуска
             KillSyncThread(ComPort);
-            return g_syncStatus[slot];
+            return saved;
         }
         if (g_syncThread[slot] == 0) {
-            WORD r = ConfigureFromEDS(ComPort, slot);
-            KillSyncThread(ComPort);
-            return r;
+            ConfigureFromEDS(ComPort, slot);
+            // [asm 0xba26] block-путь возвращает g_syncStatus после конфигурации
+            return g_syncStatus[slot];
         }
     }
     KillSyncThread(ComPort);
@@ -2672,19 +2803,26 @@ static WORD EdsGetValue(EDS_FILE *e, const char *section, const char *key, char 
     return n;
 }
 
-// Разбор значения с поддержкой "$NODEID+0x600" / "$NODEID+600" / "0x1A" / "42".
+// Разбор значения с поддержкой "$NODEID+0x600" / "$nodeid+600" / "$NodeID +
+// 0x200" (регистр каждого символа не важен) / "0x1A" / "42".
 // (Возврат оригинала всегда 0 — проверяется только само значение.)
 static void EdsParseValue(EDS_FILE *e, const char *s, DWORD *out)
 {
+    static const char up[6] = { 'N', 'O', 'D', 'E', 'I', 'D' };
+    static const char lo[6] = { 'n', 'o', 'd', 'e', 'i', 'd' };
     BYTE add = 0;
-    size_t i, n = strlen(s);
+    size_t i, k, n = strlen(s);
     int hex;
 
     if (n != 1) {
         for (i = 0; i + 6 < n; i++) {
-            if (s[i] == '$' &&
-                (memcmp(s + i + 1, "NODEID", 6) == 0 ||
-                 memcmp(s + i + 1, "nodeid", 6) == 0)) {
+            if (s[i] != '$')
+                continue;
+            for (k = 0; k < 6; k++) {         // посимвольно, регистр не важен
+                if (s[i + 1 + k] != up[k] && s[i + 1 + k] != lo[k])
+                    break;
+            }
+            if (k == 6) {
                 add = (BYTE)e->nodeId;
                 break;
             }
@@ -2706,12 +2844,15 @@ static void EdsParseValue(EDS_FILE *e, const char *s, DWORD *out)
     *out = strtoul(hex ? s + 2 : s, NULL, hex ? 16 : 10);
 }
 
-// Установка одного PDO из EDS-секций [base+i]: COB-ID из sub1, transmission
-// type из sub2, (для TPDO) event timer из sub5, mapping из sub0/subN.
+// Установка одного PDO из EDS-секций: параметры связи — [base+i]
+// (COB-ID sub1, transmission type sub2, (TPDO) event timer sub5),
+// а MAPPING — из ПАРНОЙ секции [base+0x200+i] ([1600+i]/[1A00+i]):
+// число записей из её sub0, значения из её sub1..N.
 static void EdsInstallPdo(BYTE port, BYTE node, WORD baseIdx, WORD pdoNo,
                           BYTE rxTx, EDS_FILE *eds)
 {
     char sec[20], vbuf[20];
+    WORD mapIdx = baseIdx + 0x200;
     DWORD cobid, txType = 0xFF, evTimer = 0, cnt, map[8];
     WORD j;
 
@@ -2737,7 +2878,7 @@ static void EdsInstallPdo(BYTE port, BYTE node, WORD baseIdx, WORD pdoNo,
             EdsParseValue(eds, vbuf, &evTimer);
     }
 
-    sprintf(sec, "[%04Xsub0]", baseIdx);
+    sprintf(sec, "[%04Xsub0]", mapIdx);
     if (EdsGetValue(eds, sec, "DefaultValue", vbuf) == 0) {
         I7565CPM_InstallPDO_List(port, node, (WORD)cobid, rxTx, pdoNo,
                                  (BYTE)txType, (WORD)evTimer, 0, map, 1);
@@ -2750,7 +2891,7 @@ static void EdsInstallPdo(BYTE port, BYTE node, WORD baseIdx, WORD pdoNo,
         return;
     }
     for (j = 1; j <= cnt; j++) {
-        sprintf(sec, "[%04Xsub%d]", baseIdx, j);
+        sprintf(sec, "[%04Xsub%d]", mapIdx, j);
         if (EdsGetValue(eds, sec, "DefaultValue", vbuf) == 0) {
             I7565CPM_InstallPDO_List(port, node, (WORD)cobid, rxTx, pdoNo,
                                      (BYTE)txType, (WORD)evTimer,
