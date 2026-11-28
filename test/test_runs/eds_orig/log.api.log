@@ -1,0 +1,9 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: eds
+InitMaster(1, node=0, baud=3, block=1) -> 0
+EDS_Load(MK523) -> 0
+EDS_Load(GCAN) -> 0
+EDS_Load(bad) -> 50
+EDS_Load(GCAN again) -> 50
+ShutdownMaster(1) -> 0
+== done

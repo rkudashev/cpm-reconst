@@ -1,0 +1,17 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: slave_resp
+InitMaster(1, node=5, baud=3, block=1) -> 0
+InstallReadSDOISR(node=5) -> 0
+InstallWriteSDOISR(node=5) -> 0
+InstallRxPDOISR(node=5) -> 0
+InstallRemotePDOISR(node=5) -> 0
+RemoveReadSDOISR -> 0
+RemoveWriteSDOISR -> 0
+RemoveRxPDOISR -> 0
+RemoveRemotePDOISR -> 0
+ResponseMasterSDO(read,4B) -> 0
+ResponseMasterSDO(write,4B) -> 0
+ResponseMasterSDO(read,len=0) -> 36
+ResponseMasterPDO(0x185,4B) -> 0
+ShutdownMaster(1) -> 0
+== done

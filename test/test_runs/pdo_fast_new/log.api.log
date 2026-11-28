@@ -1,0 +1,9 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: pdo_fast
+InitMaster(1, node=0, baud=3, block=1) -> 0
+PDOWrite(0x185,off=2,4B) -> 0
+PDOWrite_Fast(0x185,off=2,4B) -> 0
+PDORemote(0x185) -> 0 DLen=6 Data=[a1 a2 a3 a4 a5 a6]
+PDORemote_Fast(0x185) -> 0
+ShutdownMaster(1) -> 0
+== done

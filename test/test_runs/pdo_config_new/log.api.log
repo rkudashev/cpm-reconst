@@ -1,0 +1,21 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: pdo_config
+InitMaster(1, node=0, baud=3, block=1) -> 0
+InstallPDO(7,0x185,tpdo,no=3) -> 0
+RemovePDO(7,0x185,0) -> 0
+ChangePDOID(0x185->0x186) -> 0
+DynamicPDO(7,0x186,rpdo,e1) -> 0
+PDOUseEntry(0x186,2) -> 0
+PDOTxType(0x186,254) -> 0
+PDOEventTimer(0x186,10) -> 0
+PDOInhibitTime(0x186,20) -> 13
+InstallPDO_List(7,0x385,rpdo,no=5,cnt=2) -> 0
+RemovePDO_List(7,0x385,0) -> 0
+ChangeSYNCID(7,0x80) -> 0
+GetSYNCID(7) -> 0 cob=0x0080
+ChangeEMCYID(7,0x91) -> 0
+GetEMCYID(7) -> 0 cob=0x0091
+SetSYNC_List(7,0x82) -> 0
+SetEMCY_List(7,0x93) -> 0
+ShutdownMaster(1) -> 0
+== done

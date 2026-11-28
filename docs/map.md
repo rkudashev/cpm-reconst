@@ -1,0 +1,182 @@
+# Карта соответствия: I7565CPM.dll (оригинал) ↔ I7565CPM_reconstructed
+
+Справочник для чтения оригинала в Ghidra/дизассемблере рядом с реконструкцией.
+`VA` — виртуальные адреса оригинала (ImageBase `0x180000000`; в Ghidra это те же
+адреса функций). Источники данных:
+
+- PE-таблица экспортов оригинала (`pefile`);
+- полный список функций образа: `re_work/out/functions.txt` (229 функций);
+- декомпиляция: `re_work/out/decompiled.c` (76 экспортов + 33 внутренние `FUN_`);
+- комментарии `оригинал FUN_…` в `I7565CPM.cpp`.
+
+Имена всех 76 экспортов и их ординалы воспроизведены 1:1 (файл
+`I7565CPM.def`); адреса в rebuilt-DLL, разумеется, иные (mingw, своя раскладка).
+
+## 1. Экспортируемые функции (76)
+
+Все реализованы одноимёнными `WORD CALLBACK I7565CPM_*` в `I7565CPM.cpp`.
+Колонка «§» — секция исходника.
+
+| Орд. | Функция | VA (оригинал) | § |
+|-----:|---------|---------------|---|
+| 1 | I7565CPM_GetVersion | 0x1800016C0 | 8 |
+| 2 | I7565CPM_SetFunctionTimeout | 0x1800016D0 | 8 |
+| 3 | I7565CPM_InitMaster | 0x18000BBE0 | 8 |
+| 4 | I7565CPM_ShutdownMaster | 0x180003B20 | 8 |
+| 5 | I7565CPM_GetCANStatus | 0x180003990 | 8 |
+| 6 | I7565CPM_SetMasterMode | 0x180003F50 | 8 |
+| 7 | I7565CPM_GetMasterMode | 0x180004180 | 8 |
+| 8 | I7565CPM_GetFirmwareVersion | 0x1800043E0 | 8 |
+| 9 | I7565CPM_EDS_Load | 0x18000B870 | 10 |
+| 10 | I7565CPM_AddNode | 0x180004650 | 8 |
+| 11 | I7565CPM_RemoveNode | 0x1800048B0 | 8 |
+| 12 | I7565CPM_ScanNode | 0x180005050 | 8 |
+| 13 | I7565CPM_GetNodeList | 0x180005230 | 8 |
+| 14 | I7565CPM_NMTChangeState | 0x180005420 | 8 |
+| 15 | I7565CPM_NMTGetState | 0x180005640 | 8 |
+| 16 | I7565CPM_NMTGuarding | 0x180005870 | 8 |
+| 17 | I7565CPM_NMTHeartbeat | 0x180005AA0 | 8 |
+| 18 | I7565CPM_SDOReadData | 0x180005CD0 | 8 |
+| 19 | I7565CPM_SDOReadFile | 0x180001710 | 8 |
+| 20 | I7565CPM_SDOWriteData | 0x180005FC0 | 8 |
+| 21 | I7565CPM_SDOAbortTransmit | 0x180006300 | 8 |
+| 22 | I7565CPM_PDOWrite | 0x180006540 | 8 |
+| 23 | I7565CPM_PDORemote | 0x1800068A0 | 8 |
+| 24 | I7565CPM_SetPDORemotePolling | 0x180006BC0 | 8 |
+| 25 | I7565CPM_GetPDOLastData | 0x180006E00 | 8 |
+| 26 | I7565CPM_GetMultiPDOData | 0x1800070D0 | 8 |
+| 27 | I7565CPM_GetRxPDOID | 0x180007440 | 8 |
+| 28 | I7565CPM_GetTxPDOID | 0x1800076E0 | 8 |
+| 29 | I7565CPM_InstallPDO | 0x180007980 | 8 |
+| 30 | I7565CPM_DynamicPDO | 0x180007BD0 | 8 |
+| 31 | I7565CPM_RemovePDO | 0x180007E10 | 8 |
+| 32 | I7565CPM_ChangePDOID | 0x180008040 | 8 |
+| 33 | I7565CPM_GetPDOMapInfo | 0x180008270 | 8 |
+| 34 | I7565CPM_InstallPDO_List | 0x180008560 | 8 |
+| 35 | I7565CPM_RemovePDO_List | 0x180008810 | 8 |
+| 36 | I7565CPM_PDOUseEntry | 0x180008A50 | 8 |
+| 37 | I7565CPM_PDOTxType | 0x180008C80 | 8 |
+| 38 | I7565CPM_PDOEventTimer | 0x180008EB0 | 8 |
+| 39 | I7565CPM_ChangeSYNCID | 0x180009310 | 8 |
+| 40 | I7565CPM_SetSYNC_List | 0x180009540 | 8 |
+| 41 | I7565CPM_GetSYNCID | 0x180009770 | 8 |
+| 42 | I7565CPM_SendSYNCMsg | 0x1800099D0 | 8 |
+| 43 | I7565CPM_GetCyclicSYNCInfo | 0x180009C00 | 8 |
+| 44 | I7565CPM_ChangeEMCYID | 0x180009EA0 | 8 |
+| 45 | I7565CPM_SetEMCY_List | 0x18000A0D0 | 8 |
+| 46 | I7565CPM_GetEMCYID | 0x18000A300 | 8 |
+| 47 | I7565CPM_ReadLastEMCY | 0x18000A560 | 8 |
+| 48 | I7565CPM_GetBootUpNodeAfterAdd | 0x180001D50 | 9 |
+| 49 | I7565CPM_InstallBootUpISR | 0x1800018E0 | 9 |
+| 50 | I7565CPM_RemoveBootUpISR | 0x180001930 | 9 |
+| 51 | I7565CPM_InstallEMCYISR | 0x180001970 | 9 |
+| 52 | I7565CPM_RemoveEMCYISR | 0x1800019C0 | 9 |
+| 53 | I7565CPM_InstallNMTErrISR | 0x180001A00 | 9 |
+| 54 | I7565CPM_RemoveNMTErrISR | 0x180001A50 | 9 |
+| 55 | I7565CPM_GetEMCYData | 0x180001DD0 | 9 |
+| 56 | I7565CPM_GetNMTError | 0x180001E60 | 9 |
+| 57 | I7565CPM_InstallReadSDOISR | 0x180001A90 | 9 |
+| 58 | I7565CPM_RemoveReadSDOISR | 0x180001AF0 | 9 |
+| 59 | I7565CPM_InstallWriteSDOISR | 0x180001B40 | 9 |
+| 60 | I7565CPM_RemoveWriteSDOISR | 0x180001BA0 | 9 |
+| 61 | I7565CPM_InstallRxPDOISR | 0x180001BF0 | 9 |
+| 62 | I7565CPM_RemoveRxPDOISR | 0x180001C50 | 9 |
+| 63 | I7565CPM_InstallRemotePDOISR | 0x180001CA0 | 9 |
+| 64 | I7565CPM_RemoveRemotePDOISR | 0x180001D00 | 9 |
+| 65 | I7565CPM_GetMasterReadSDOEvent | 0x180001EF0 | 9 |
+| 66 | I7565CPM_GetMasterWriteSDOEvent | 0x180001F80 | 9 |
+| 67 | I7565CPM_ResponseMasterSDO | 0x18000A850 | 9 |
+| 68 | I7565CPM_GetMasterRemotePDOEvent | 0x180002070 | 9 |
+| 69 | I7565CPM_GetMasterRxPDOEvent | 0x180002100 | 9 |
+| 70 | I7565CPM_ResponseMasterPDO | 0x18000AA40 | 9 |
+| 71 | I7565CPM_MasterSendBootupMsg | 0x180003D20 | 8 |
+| 72 | I7565CPM_RemoveAndResetNode | 0x180004B60 | 8 |
+| 73 | I7565CPM_PDOWrite_Fast | 0x1800067A0 | 8 |
+| 74 | I7565CPM_PDORemote_Fast | 0x180006AF0 | 8 |
+| 75 | I7565CPM_PDOInhibitTime | 0x1800090E0 | 8 |
+| 76 | I7565CPM_DelayAndResponseTimeout | 0x180004E20 | 8 |
+
+Примечания к отдельным экспортам:
+
+- `InitMaster` (0x18000BBE0) — единственный экспорт в MFC-хвосте образа:
+  компоновщик вставил его (742 Б) между FUN_18000bac0 и кластером
+  MFC-thunks (0x18000BED0+); тело анализировалось отдельно;
+- `EDS_Load` (0x18000B870) — вход EDS-конфигуратора, дальше цепочка `FUN_18000b800`
+  → поток `FUN_18000b7a0` → тело `FUN_18000abe0` (см. §2 и `dis_eds.asm`);
+- `CheckResponse` и `CancelRequest` экспортами **не являются**, но в реконструкции
+  оставлены глобальными (`WORD`, без `static`) для симметрии с оригиналом.
+
+## 2. Внутренние функции оригинала (FUN_ → реконструкция)
+
+«Размер» — из `functions.txt`, удобно для быстрого поиска функции в Ghidra.
+
+| FUN_ | Размер | Роль в оригинале | В реконструкции |
+|------|-------:|------------------|-----------------|
+| FUN_180001000 | 8 | MFC-заглушка (аксессор модуля/theApp) | — (MFC не переносилось) |
+| FUN_180001010 | 634 | инициализация глобального состояния (PROCESS_ATTACH) | `InitGlobals` §3 |
+| FUN_180001290 | 990 | опрос записи ответа: Wait / '(' / доставка / таймаут | `CheckResponse` §7 |
+| FUN_180001670 | 72 | остановка RX-потока | `KillRxThread` §3 |
+| FUN_1800021e0 | 92 | MFC CString/CFile-хелпер (копирование) | — (чистый C: `fopen`/`fgets`) |
+| FUN_180002240 | 329 | MFC CString-хелпер (operator=/освобождение) | — |
+| FUN_180002390 | 304 | поиск значения `[секция]`→`ключ` в EDS-файле | аналог — `EdsGetValue` §10 |
+| FUN_1800024c0 | 633 | разбор значения EDS (`$NodeID`, `0x…`, `0x80000000\|`) | аналог — `EdsParseValue` §10 |
+| FUN_180002740 | 100 | остановка потока EDS-конфигуратора | `KillSyncThread` §3 |
+| FUN_1800027b0 | 51 | MFC `AfxGetApp`-заглушка | — |
+| FUN_1800027f0 | 116 | запись в COM (`':'`-кадр) | `ComWrite` §3 |
+| FUN_180002870 | 113 | чтение из COM | `ComRead` §3 |
+| FUN_1800028f0 | 71 | закрытие COM-порта | `CloseCom` §3 |
+| FUN_180002940 | 473 | открытие COM (921600 8N1) + SetCommState/Timeouts | `OpenCom` §3 |
+| FUN_180002b20 | 3 | пустая функция (`ret`) | — |
+| FUN_180002b50 | 2179 | диспетчер кадров `':'` (статус/данные/события/сегменты) | `OnFrame` §6 + инлайн `FireEvent`, `OnSdoReadSegment` |
+| FUN_1800033e0 | 270 | отмена незавершённого запроса (кадр `0x60`) | `CancelRequest` §7 |
+| FUN_1800034f0 | 165 | keep-alive `{':',1,0x40}` раз в 5 циклов | `SendKeepAlive` §6 |
+| FUN_1800035a0 | 922 | RX-поток: сборка кадров из потока байт + ISR-диспетчер | `RxThreadProc` §6 + инлайн `FireIsr` |
+| FUN_180003940 | 80 | запуск RX-потока | `StartRxThread` §6 |
+| FUN_18000abe0 | 2998 | тело EDS-конфигуратора ([1000]/[1005]/[1008+]→PDO) | `ConfigureFromEDS` §10 (см. `dis_eds.asm`) |
+| FUN_18000b7a0 | 90 | поток EDS-конфигуратора (берёт delay/timeout/path из `g_edsParam`) | `EdsThreadProc` §10 |
+| FUN_18000b800 | 107 | старт потока конфигурации, `g_syncStatus[slot]='('` | начало `EDS_Load`/`ConfigureFromEDS` §10 |
+
+«Инлайн» в двух последних строках §6 доказывается адресами: между
+`FUN_180002b50` (+2179 Б → 0x1800033E0) и `FUN_1800033e0`, а также внутри
+`FUN_1800035a0` (+922 Б → 0x18000393A) других функций нет — длина тел
+покрывает целиком `FireEvent`/`OnSdoReadSegment`/`FireIsr`.
+
+## 3. Функции реконструкции без отдельного FUN в оригинале
+
+Выделены из повторявшегося кода для читаемости; поведение идентично (проверено
+матрицей 14/14).
+
+| В реконструкции | Где в оригинале |
+|-----------------|-----------------|
+| `put_le16/32`, `get_le16/32`, `BuildFrame` §4 | inline `mov`-последовательности сборки кадров |
+| `PdoRec`/`SdoRec` §5 | inline-формулы индексации `g_pdo`/`g_sdo` |
+| `MarkPending`, `WaitResponse`, `SendMarked`, `CmdVoid`, `CmdData`, `WaitAck` §5 | общий код всех экспортов; в оригинале размотан копиями внутри каждой (экспортные тела 450–700 Б) |
+| `FireEvent`, `OnSdoReadSegment` §6 | инлайн внутри `FUN_180002b50` (см. выше) |
+| `FireIsr` §6 | инлайн в `FUN_1800035a0` |
+| `EdsInit`, `EdsLoadFile`, `EdsGetValue`, `EdsParseValue`, `EdsInstallPdo` §10 | переосмысление MFC `CFile`/`CString`-кластера FUN_1800021e0..24c0 |
+
+## 4. Остаток образа: CRT/MFC-обвязка (~120 функций)
+
+Из 229 функций образа (`functions.txt`) на протокол работают 76 экспортов и
+23 внутренние `FUN_` из §2. Остальные — инфраструктура VS2008/MFC, в
+реконструкции заменённая чистым Win32 и потому не имеющая потактного
+аналога:
+
+- **MFC-каркас**: `InternalDllMain`/`RawDllMain`/`DllMain` @0x18000C2D4,
+  `AfxWinInit`/`AfxTermThread`/`AFX_MODULE_STATE`/`AFX_MAINTAIN_STATE2`,
+  заглушки методов `CWinApp`/`CFile` (тела по 6 Б — импортные thunks);
+  FUN_18000ba90/bac0/bed0/c620/c318 из этого кластера;
+- **CRT-стартап**: `_CRT_INIT`, `__DllMainCRTStartup`, `atexit`/`_onexit`,
+  `__security_init_cookie`/`__report_gsfailure`, `eh_vector_destructor_iterator`,
+  unwind-хелперы (`Unwind@…`, `__GSHandlerCheckCommon`), FUN_18000cc74/
+  cf18/d131/d1c0/d200;
+- семантика `DLL_PROCESS_ATTACH` оригинала (конструктор приложения:
+  `timeBeginPeriod(1)` + `InitGlobals` + выделение 5,3 МБ записей) воспроизведена
+  напрямую в `DllMain` §11 — промежуточные MFC-слои не переносились.
+
+## 5. Глобальные данные
+
+Адреса и раскладка глобального состояния оригинала — отдельная карта в
+[protocol.md §7](protocol.md) (таблицы `.data`: `g_port`, `g_pdo`, `g_sdo`,
+очереди событий, ISR-таблица, EDS-параметры). Комментарии `@0x1800…` в
+`I7565CPM.cpp` ссылаются на те же адреса.

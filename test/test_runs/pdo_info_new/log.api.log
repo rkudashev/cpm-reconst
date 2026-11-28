@@ -1,0 +1,12 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: pdo_info
+InitMaster(1, node=0, baud=3, block=1) -> 0
+GetPDOMapInfo(0x185) -> 0 PDONo=1 RxTx=0 TxType=254 ET=50 Cnt=2 Map=[01 01 00 60 01 02 00 60]
+GetPDOLastData(0x185) -> 0 isNew=1 DLen=6 Data=[a1 a2 a3 a4 a5 a6]
+GetPDOLastData(0x186 empty) -> 15 isNew=170 DLen=170
+GetMultiPDOData(3) -> 0 isNew=[0 1 0] dlen=[4 5 6] Data=[00 01 02 03 10 11 12 13 14 20 21 22 23 24 25]
+SetPDORemotePolling(2,100ms) -> 0
+GetRxPDOID -> 0 cnt=3 ids=[85 01 85 02 85 03]
+GetTxPDOID -> 0 cnt=2 ids=[c5 01 c5 02]
+ShutdownMaster(1) -> 0
+== done

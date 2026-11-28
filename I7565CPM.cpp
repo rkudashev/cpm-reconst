@@ -37,6 +37,7 @@
 //  Ответ-данные:  { CLASS, id, x, данные... }  (старший бит CLASS сброшен)
 //
 //  Полная документация протокола: docs/protocol.md
+//  Карта соответствия функций с оригиналом (FUN_18xxxxxx ↔ наши): docs/map.md
 //
 //  Особенности/баги оригинала сохранены намеренно и помечены тегом
 //  [BUG-original №N] — расшифровка в docs/protocol.md, §8.
@@ -76,16 +77,35 @@ static CRITICAL_SECTION g_cs;               // 0x180012AA8
 
 #pragma pack(push, 1)
 
-// Запись ожидания ответа (24 байта):
-//   flag=1 → запрос в полёте; status: 0xFF пусто, 0x28 '(' идёт обработка,
-//   0 — готово (иначе код ошибки устройства)
+// Запись ожидания ответа (24 байта). Ключевое понятие DLL — с ней работают
+// все отправители и приёмники. Жизненный цикл (номера § — где происходит):
+//
+//   свободна: flag=0, status=0xFF, buf=NULL
+//        │  MarkPending: flag=1, t0=GetTickCount()                (§5)
+//        ▼
+//   в полёте: flag=1 ◄────── RX-поток: OnFrame / OnSdoReadSegment (§6)
+//        │           │   status = p[3] кадра; при данных ещё
+//        │           │     buf=malloc(len), len=N, status=0
+//        │           │     ('(' — только статус; сегменты — buf или .seg-файл)
+//        │           └─ CancelRequest: free(buf), len=0, status=0xFF,
+//        │              t0=0, flag=0                                   (§7)
+//        ▼
+//   выборка результата: CheckResponse (§7), один вызов = один шаг:
+//     status=0xFF: t0+timeout не истёк → CPM_Wait; истёк → сброс → CPM_Timeout
+//     status='(' : → CPM_Processing (вызывающий шлёт CancelRequest, потом
+//                  продолжает опрос)
+//     прочий     : *pStatus=status, *pLen=len, pData ← buf;
+//                  free(buf), сброс → CPM_NoError
+//
+// Буфер buf всегда меньше REC_BUF_MAX (0x400) байт — сегментированный приём
+// больших ответов (total >= REC_BUF_MAX) идёт через временный .seg-файл.
 typedef struct {
     DWORD flag;
     DWORD t0;        // GetTickCount() момента отправки
     DWORD len;       // длина принятых данных
     BYTE  status;
     BYTE  pad[3];
-    BYTE *buf;       // буфер данных (malloc), < 0x400
+    BYTE *buf;       // буфер данных (malloc), < REC_BUF_MAX
 } REQ_REC;           // g_pdo @0x180434570 [8][42][128], g_sdo @0x180014DB0 [8][11][2047]
 
 // Запись событий 0x40..0x42 (12 байт) @0x180014C90
@@ -173,6 +193,23 @@ WORD CancelRequest(BYTE port, WORD cmd, WORD id);
 #define DEV_PROCESSING    0x28   // '('
 #define DEV_EMPTY         0xFF   // запись пуста
 
+// Максимальный размер ответа, принимаемого в оперативный буфер записи
+// (REQ_REC.buf). Большие ответы — через .seg-файл (см. OnSdoReadSegment).
+#define REC_BUF_MAX       0x400
+
+// Режим ожидания завершения команды — параметр BlockMode всех ожидающих API.
+// Значения совпадают с оригиналом; неявно преобразуется из/в BYTE, поэтому
+// экспортируемые функции передают свой BlockMode без явных приведений.
+//   non-block: функция возвращается сразу — CPM_Wait (40), пока ответ не
+//   принят устройством; CPM_Processing (41) — сразу после отправки.
+//   block: цикл Sleep(1) внутри функции до доставки/таймаута.
+struct WaitMode {
+    BYTE v;
+    WaitMode(BYTE b = 0) : v(b) {}
+    operator BYTE() const { return v; }
+};
+static const WaitMode WAIT_NONBLOCK(0), WAIT_BLOCK(1);
+
 // Классы команд (первый байт полезной нагрузки). 1..0x2A — node-ориентированные
 // (записи в g_pdo, id = node-id мастера), 0x30..0x3A — COB-ID-ориентированные
 // (записи в g_sdo, id = COB-ID), 0x40+ — события/ответы slave-режима.
@@ -232,6 +269,20 @@ enum CpmCmd : BYTE {
 // Диапазоны классов (границы веток CheckResponse / RX-диспетчера)
 static inline bool IsPdoClass(WORD cmd)   { return (WORD)(cmd - 1) < 0x2A; }      // 1..0x2A
 static inline bool IsSdoChannel(WORD cmd) { return (WORD)(cmd - 0x30) < 0x0B; }   // 0x30..0x3A
+
+// Биты маски в кадре события CMD_MASTER_EVENT (байт p[3]). Каждому биту
+// соответствуют очередь g_qXxx и ISR-группа; поля события идут с p[4] в
+// порядке битов ниже (от 0x40 к 0x01). См. FireEvent / RxThreadProc.
+// Полная спецификация с раскладкой полей: docs/protocol.md §5.3.
+enum EvtMask : BYTE {
+    EVTM_BOOTUP       = 0x40,   // узел поднялся {Node}                  → g_qBoot / ISR_BOOTUP
+    EVTM_EMCY         = 0x20,   // аварийная ситуация {Node, 8 байт}     → g_qEmcy / ISR_EMCY
+    EVTM_NMTERR       = 0x10,   // guarding/heartbeat {Node, Mode}       → g_qNmt / ISR_NMTERR
+    EVTM_READSDO      = 0x08,   // SDO-чтение к мастеру {pad,idx16,sub}  → g_qRsdo / ISR_READSDO
+    EVTM_WRITESDO     = 0x04,   // SDO-запись к мастеру {len, данные}    → g_qWsdo / ISR_WRITESDO
+    EVTM_REMOTEPDO    = 0x02,   // Remote-PDO к мастеру {LE16 cobid}     → g_qRpdo / ISR_REMOTEPDO
+    EVTM_RXPDO        = 0x01    // Rx-PDO к мастеру {LE16 cobid,len,данные} → g_qXpdo / ISR_RXPDO
+};
 
 //=========================================================================//
 // §3. НИЗКИЙ УРОВЕНЬ: COM, СЛОТЫ, ПОТОКИ                                  //
@@ -375,6 +426,21 @@ static WORD  get_le16(const BYTE *p, int off)    { return (WORD)(p[off] | (p[off
 static DWORD get_le32(const BYTE *p, int off)    { return (DWORD)p[off] | ((DWORD)p[off + 1] << 8) |
                                                           ((DWORD)p[off + 2] << 16) | ((DWORD)p[off + 3] << 24); }
 
+// Обёртка над полезной нагрузкой принятого кадра (p = payload, len = LEN).
+// Назначение — самодокументируемый разбор: смещения полей получают имена
+// в точке использования (u8(3) = маска/маркер, u16le(1) = id...), вместо
+// «магических» p[off+N] по всему коду. Проверок границ, как и в оригинале,
+// нет: короткий кадр читает байты за payload — то же поведение.
+struct Frame {
+    const BYTE *p;
+    WORD len;
+    BYTE        u8(WORD off) const  { return p[off]; }
+    WORD        u16le(WORD off) const { return get_le16(p, off); }
+    DWORD       u32le(WORD off) const { return get_le32(p, off); }
+    const BYTE *field(WORD off) const { return p + off; }   // для memcpy
+    WORD        rest(WORD hdr) const  { return (WORD)(len - hdr); } // данные после заголовка hdr
+};
+
 // Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams]}.
 // idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian).
 // Возвращает полную длину кадра (LEN + 2).
@@ -402,6 +468,12 @@ static void MarkPending(REQ_REC *r)
     r->t0 = GetTickCount();
 }
 
+// Индексация массивов записей — плоские формулы оригинала (см. REQ_REC):
+//   g_pdo: 8 слотов × 42 класса (1..0x2A, id = node-id мастера) × 128 строк;
+//   g_sdo: 8 слотов × 11 каналов (0x30..0x3A, id = COB-ID)    × 2047 строк.
+// Границ id нет и в оригинале: id усекается до &0xFFFF, но строк меньше
+// (128/2047), поэтому id сверх числа строк попадёт в запись соседнего
+// класса — поведение сохранено как есть.
 static REQ_REC *PdoRec(BYTE slot, WORD cmd, WORD id)
 {
     return &g_pdo[((DWORD)slot * 42 + cmd) * 128 + (id & 0xFFFF)];
@@ -417,7 +489,7 @@ static REQ_REC *SdoRec(BYTE slot, WORD cmd, WORD id)
 //   Processing → CancelRequest, неудача → выход; иначе Sleep(1)
 //   Wait       → Sleep(1) если block, иначе выход
 //   Timeout и пр. → выход с кодом
-static WORD WaitResponse(BYTE port, WORD cmd, WORD id, BYTE block,
+static WORD WaitResponse(BYTE port, WORD cmd, WORD id, WaitMode block,
                          BYTE *pSt, DWORD *pLen, BYTE *buf)
 {
     BYTE stScratch, bufScratch[1100];
@@ -473,7 +545,7 @@ static WORD SendMarked(BYTE port, const BYTE *frame, WORD frameLen,
 // при доставке — байт статуса устройства.
 static WORD CmdVoid(BYTE port, BYTE cmd, WORD id, int idBytes,
                     const BYTE *params, WORD nParams,
-                    REQ_REC *rec, BYTE block, bool ignoreWriteErr)
+                    REQ_REC *rec, WaitMode block, bool ignoreWriteErr)
 {
     BYTE tx[1100], st;
     WORD n, r;
@@ -500,7 +572,7 @@ static WORD CmdVoid(BYTE port, BYTE cmd, WORD id, int idBytes,
 // [оригинал] для не-block успешной отправки: CPM_Processing (41), *pSt = 0xFF.
 static WORD CmdData(BYTE port, BYTE cmd, WORD id, int idBytes,
                     const BYTE *params, WORD nParams,
-                    REQ_REC *rec, BYTE block, bool ignoreWriteErr,
+                    REQ_REC *rec, WaitMode block, bool ignoreWriteErr,
                     BYTE *data, DWORD *pLen, BYTE *pSt)
 {
     BYTE tx[1100];
@@ -551,49 +623,49 @@ static WORD WaitAck(BYTE port, BYTE cmd)
 static void FireEvent(BYTE slot, BYTE mask, const BYTE *p)
 {
     WORD off = 4;                                 // [оригинал] поля после p[3]=маска
-    if (mask & 0x40) {                            // BootUp
+    if (mask & EVTM_BOOTUP) {
         g_qBoot[g_bootHead].slot = slot;
         g_qBoot[g_bootHead].node = p[off];
         off += 1;
         g_bootHead++;
         if (g_bootHead == g_bootTail) g_bootTail++;
     }
-    if (mask & 0x20) {                            // EMCY: 9 байт как есть
+    if (mask & EVTM_EMCY) {                       // 9 байт как есть (квирк геттера)
         g_qEmcy[g_emcyHead].slot = slot;
         memcpy(g_qEmcy[g_emcyHead].b, p + off, 9);
         off += 9;
         g_emcyHead++;
         if (g_emcyHead == g_emcyTail) g_emcyTail++;
     }
-    if (mask & 0x10) {                            // NMT error {узел, режим}
+    if (mask & EVTM_NMTERR) {
         g_qNmt[g_nmtHead].slot = slot;
         memcpy(&g_qNmt[g_nmtHead].node, p + off, 2);
         off += 2;
         g_nmtHead++;
         if (g_nmtHead == g_nmtTail) g_nmtTail++;
     }
-    if (mask & 0x08) {                            // событие SDO-чтения {?, idx16, sub}
+    if (mask & EVTM_READSDO) {
         g_qRsdo[g_rsdoHead].slot = slot;
         memcpy(&g_qRsdo[g_rsdoHead].pad, p + off, 4);
         off += 4;
         g_rsdoHead++;
         if (g_rsdoHead == g_rsdoTail) g_rsdoTail++;
     }
-    if (mask & 0x04) {                            // событие SDO-записи {len, данные}
+    if (mask & EVTM_WRITESDO) {
         g_qWsdo[g_wsdoHead].slot = slot;
         memcpy(&g_qWsdo[g_wsdoHead].len, p + off, p[off] + 1);
         off = (WORD)(off + p[off] + 1);
         g_wsdoHead++;
         if (g_wsdoHead == g_wsdoTail) g_wsdoTail++;
     }
-    if (mask & 0x02) {                            // событие Remote-PDO {cobid16}
+    if (mask & EVTM_REMOTEPDO) {
         g_qRpdo[g_rpdoHead].slot = slot;
         memcpy(&g_qRpdo[g_rpdoHead].cobid, p + off, 2);
         off += 2;
         g_rpdoHead++;
         if (g_rpdoHead == g_rpdoTail) g_rpdoTail++;
     }
-    if (mask & 0x01) {                            // событие Rx-PDO {cobid16, len, данные}
+    if (mask & EVTM_RXPDO) {
         g_qXpdo[g_xpdoHead].slot = slot;
         memcpy(&g_qXpdo[g_xpdoHead].cobid, p + off, 2);
         g_qXpdo[g_xpdoHead].len = p[off + 2];
@@ -611,20 +683,29 @@ static void FireEvent(BYTE slot, BYTE mask, const BYTE *p)
 // байты индекса переставлены).
 static void OnSdoReadSegment(BYTE port, BYTE slot, WORD flen, const BYTE *p, REQ_REC *r)
 {
-    DWORD total = get_le32(p, 7);
+    // Заголовок сегмента: [0x10][node][x][marker][ih][il][sub][total32][данные с 0x0B]
+    Frame frame = { p, flen };
+    BYTE  node   = frame.u8(1);
+    BYTE  marker = frame.u8(3);                      // 'A' — первый сегмент, 0 — продолжение
+    WORD  ih     = frame.u8(4);                      // индекс big-endian: старший байт
+    WORD  il     = frame.u8(5);                      // младший
+    BYTE  sub    = frame.u8(6);
+    DWORD total  = frame.u32le(7);                   // полный размер ответа
     char name[0x32];
     FILE *f;
-    BYTE frame[4];
+    BYTE tx[4];
 
-    if (p[3] == 'A') {                            // первый сегмент
+    if (marker == 'A') {                          // первый сегмент
         if (r->buf) { free(r->buf); r->buf = NULL; r->len = 0; }
-        if (total < 0x400) {
+        if (total < REC_BUF_MAX) {
             r->buf = (BYTE *)malloc(total + 4);
             if (!r->buf) { r->status = CPM_MemAllocErr; return; }
-            memcpy(r->buf, p + 3, 4);             // заголовок (idx+sub)
+            memcpy(r->buf, frame.field(3), 4);       // заголовок (idx+sub)
             r->len += 4;
         } else {
-            sprintf(name, "%d_%d_%02X%02X_%02X.seg", slot, p[1], p[5], p[4], p[6]);
+            // [квирк] имя из il/ih в ПРЯМОМ порядке (не big-endian) — поэтому
+            // SDOReadFile, собирающее "%04X" из Index, файл не находит
+            sprintf(name, "%d_%d_%02X%02X_%02X.seg", slot, node, il, ih, sub);
             f = fopen(name, "wb+");               // modeCreate|ReadWrite|Binary
             if (!f) { r->status = CPM_MemAllocErr; return; }
             fclose(f);
@@ -632,20 +713,20 @@ static void OnSdoReadSegment(BYTE port, BYTE slot, WORD flen, const BYTE *p, REQ
         }
     }
 
-    if (total < 0x400) {
-        memcpy(r->buf + r->len, p + 0x0B, flen - 0x0B);
-        r->len += flen - 0x0B;
+    if (total < REC_BUF_MAX) {
+        memcpy(r->buf + r->len, frame.field(0x0B), frame.rest(0x0B));
+        r->len += frame.rest(0x0B);
     } else {
-        sprintf(name, "%d_%d_%02X%02X_%02X.seg", slot, p[1], p[5], p[4], p[6]);
+        sprintf(name, "%d_%d_%02X%02X_%02X.seg", slot, node, il, ih, sub);
         f = fopen(name, "r+b");
         if (!f) { r->status = CPM_MemAllocErr; return; }
         fseek(f, 0, SEEK_END);
-        fwrite(p + 0x0B, 1, flen - 0x0B, f);
+        fwrite(frame.field(0x0B), 1, frame.rest(0x0B), f);
         fclose(f);
-        r->len += flen - 0x0B;
+        r->len += frame.rest(0x0B);
     }
 
-    if (total < 0x400) {
+    if (total < REC_BUF_MAX) {
         if (total < r->len - 4) { r->status = CPM_SegLenErr; return; }
         if (r->len - 4 == total) { r->status = 0; return; }   // приём завершён
     } else {
@@ -654,10 +735,10 @@ static void OnSdoReadSegment(BYTE port, BYTE slot, WORD flen, const BYTE *p, REQ
     }
 
     // данных мало — запросить следующий сегмент: {':',2,0x22,node}
-    frame[0] = FRAME_MARK; frame[1] = 0x02; frame[2] = SEG_NEXT_TAG;
-    frame[3] = p[1];
+    tx[0] = FRAME_MARK; tx[1] = 0x02; tx[2] = SEG_NEXT_TAG;
+    tx[3] = node;
     r->status = DEV_PROCESSING;                   // '(' = идёт приём
-    if (ComWrite(port, 4, frame) != 0)
+    if (ComWrite(port, 4, tx) != 0)
         r->status = (BYTE)CPM_SendCmdErr;
 }
 
@@ -673,30 +754,31 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
 
     if (b == 0 || flen == 0)                      // [оригинал] класс 0 игнорируется
         return;
+    Frame frame = { p, flen };
 
     if (cls & 0x80) {
         // ---------- кадр-статус ----------
         if (flen == 4) {
             if (b < 0x41) {                       // классы 1..0x2A (g_pdo)
-                r = PdoRec(slot, b, p[1]);
+                r = PdoRec(slot, b, frame.u8(1));
                 if (r->flag == 1) {
-                    if (p[3] != DEV_PROCESSING) { // не '(' — сбросить буфер данных
+                    if (frame.u8(3) != DEV_PROCESSING) { // не '(' — сбросить буфер данных
                         r->len = 0;
                         if (r->buf) { free(r->buf); r->buf = NULL; }
                     }
-                    r->status = p[3];
+                    r->status = frame.u8(3);
                 }
             } else {                              // классы >= 0x41 (записи событий)
                 EVT_REC *e = &g_evt[slot * 3 + (b - 0x40)];
                 if (e->flag == 1)
-                    e->status = p[3];
+                    e->status = frame.u8(3);
             }
         } else {                                  // SDO-каналы 0x30..0x3A: статус в p[4]
-            r = SdoRec(slot, b, get_le16(p, 1));
+            r = SdoRec(slot, b, frame.u16le(1));
             if (r->flag == 1) {
                 r->len = 0;
                 if (r->buf) { free(r->buf); r->buf = NULL; }
-                r->status = p[4];
+                r->status = frame.u8(4);
             }
         }
         return;
@@ -706,23 +788,21 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
     // SDO-канальные данные: 0x31 PDORemote, 0x37 GetPDOMapInfo, 0x38 GetPDOLastData
     if (b == CMD_PDO_REMOTE ||
         (b >= CMD_GET_PDO_MAP_INFO && b <= CMD_GET_PDO_LAST_DATA)) {
-        r = SdoRec(slot, b, get_le16(p, 1));
+        r = SdoRec(slot, b, frame.u16le(1));
         if (r->flag == 1) {
-            r->len = flen - 4;
+            r->len = frame.rest(4);
             if (r->buf) free(r->buf);
             r->buf = (BYTE *)malloc(r->len);
             if (!r->buf) { r->status = CPM_MemAllocErr; return; }
-            memcpy(r->buf, p + 4, r->len);
+            memcpy(r->buf, frame.field(4), r->len);
             r->status = 0;
         }
         return;
     }
 
     if (b == CMD_MASTER_EVENT) {
-        // событие: p[3] = маска, данные с p[4] в порядке битов маски
-        // (0x40 BootUp, 0x20 EMCY, 0x10 NMTErr, 0x08 ReadSDO, 0x04 WriteSDO,
-        //  0x02 RemotePDO, 0x01 RxPDO)
-        BYTE mask = p[3];
+        // событие: p[3] = маска EvtMask, поля с p[4] в порядке битов маски
+        BYTE mask = frame.u8(3);
         if (mask != 0)
             FireEvent(slot, mask, p);
         g_evt[slot * 3].data = mask;              // запись [slot][0x40]
@@ -731,17 +811,17 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
     }
 
     // классы 1..42 (включая 0x10 SDO-чтение и 0x49 BootUp)
-    r = PdoRec(slot, b, p[1]);
+    r = PdoRec(slot, b, frame.u8(1));
     if (r->flag == 1) {
-        if (b == CMD_SDO_READ && (p[3] == 'A' || p[3] == 0)) {
+        if (b == CMD_SDO_READ && (frame.u8(3) == 'A' || frame.u8(3) == 0)) {
             // сегментированный SDO-чтение
             OnSdoReadSegment(port, slot, flen, p, r);
         } else {
-            r->len = flen - 3;
+            r->len = frame.rest(3);
             if (r->buf) free(r->buf);
             r->buf = (BYTE *)malloc(r->len);
             if (!r->buf) { r->status = CPM_MemAllocErr; return; }
-            memcpy(r->buf, p + 3, r->len);
+            memcpy(r->buf, frame.field(3), r->len);
             r->status = 0;
         }
     }
@@ -878,7 +958,7 @@ WORD CheckResponse(BYTE port, WORD cmd, WORD id,
         } else {
             *pStatus = st;
             *pLen = r->len;
-            if (r->len != 0 && r->len < 0x400)
+            if (r->len != 0 && r->len < REC_BUF_MAX)
                 memcpy(pData, r->buf, r->len);
             if (r->buf) { free(r->buf); r->buf = NULL; }
             r->len = 0; r->status = DEV_EMPTY; r->t0 = 0; r->flag = 0;
@@ -906,7 +986,7 @@ WORD CheckResponse(BYTE port, WORD cmd, WORD id,
         } else {
             *pStatus = st;
             *pLen = r->len;
-            if (r->len != 0 && r->len < 0x400)
+            if (r->len != 0 && r->len < REC_BUF_MAX)
                 memcpy(pData, r->buf, r->len);
             free(r->buf);
             r->buf = NULL;
@@ -1595,7 +1675,7 @@ WORD CALLBACK I7565CPM_SDOReadData(BYTE ComPort, BYTE Node, WORD Index, BYTE Sub
             return CPM_Abort;                     // [оригинал] 25
         } else {
             *RDLen = len;
-            if (len < 0x400) {
+            if (len < REC_BUF_MAX) {
                 *RDLen = len - 4;
                 memcpy(RData, data + 4, len - 4);
             }

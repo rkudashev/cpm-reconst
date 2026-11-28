@@ -1,0 +1,23 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: events
+InitMaster(1, node=0, baud=3, block=1) -> 0
+GetNodeList(trigger) -> 0 list=[10 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+GetBootUpNodeAfterAdd -> 0 port=1 node=7
+GetBootUpNodeAfterAdd(empty) -> 15
+GetEMCYData -> 0 port=1 node=1 data=[02 03 04 05 06 07 08 03]
+GetEMCYData(empty) -> 15
+GetNMTError -> 0 port=1 node=3 mode=2
+GetNMTError(empty) -> 15
+GetMasterReadSDOEvent -> 0 port=1 idx=0x6005 sub=1
+GetMasterReadSDOEvent(empty) -> 15
+GetMasterWriteSDOEvent -> 0 port=1 idx=0x6005 sub=2 len=1 d=[aa]
+GetMasterWriteSDOEvent(empty) -> 15
+GetMasterRemotePDOEvent -> 0 port=1 cob=0x0385
+GetMasterRemotePDOEvent(empty) -> 15
+GetMasterRxPDOEvent -> 0 port=1 cob=0x0205 len=3 d=[de ad be]
+GetMasterRxPDOEvent(empty) -> 15
+ReadLastEMCY -> 0 isNew=1 data=[01 02 03 04 05 06 07 08]
+ReadLastEMCY(isr on) -> 0 isNew=0
+ReadLastEMCY(isr off) -> 0 isNew=1
+ShutdownMaster(1) -> 0
+== done

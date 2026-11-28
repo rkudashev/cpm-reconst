@@ -1,0 +1,13 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: err_paths
+GetVersion() -> 204
+GetFirmwareVersion(not init) -> 7 ver=0xaaaa
+GetCANStatus(not init) -> 7 st=170
+SDOReadData(not init) -> 7 RDLen=43690
+PDOWrite_Fast(not init) -> 7
+InitMaster(port=0) -> 3
+InitMaster(1, node=0, baud=3, block=1) -> 0
+ShutdownMaster(1) -> 0
+ShutdownMaster(twice) -> 7
+GetFirmwareVersion(after shutdown) -> 7 ver=0xaaaa
+== done

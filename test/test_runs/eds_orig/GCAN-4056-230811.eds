@@ -1,0 +1,512 @@
+[FileInfo]
+FileName=GCAN4056.eds
+FileVersion=1
+FileRevision=1
+Description=EDS for GCAN4056  Canopen Slave
+CreationTime=02:32AM
+CreationDate=08-01-2018
+CreatedBy=david.guo
+ModificationTime=10:40PM
+ModificationDate=08-11-2023
+ModifiedBy=david.guo
+EDSVersion=100
+ 
+[DeviceInfo]
+VendorName=www.gcgd.net
+ProductName=GCAN4056
+BaudRate_10=1
+BaudRate_20=1
+BaudRate_50=1
+BaudRate_125=1
+BaudRate_250=1
+BaudRate_500=1
+BaudRate_800=1
+BaudRate_1000=1
+Granularity=0
+VendorNumber=0x000000449
+ProductNumber=0
+SimpleBootUpMaster=0
+SimpleBootUpSlave=1
+DynamicChannelsSupported=0
+GroupMessaging=0
+NrOfRXPDO=1
+NrOfTXPDO=1
+LSS_Supported=0
+RevisionNumber=0
+OrderCode=4056
+
+[DummyUsage]
+Dummy0001=0
+Dummy0002=0
+Dummy0003=0
+Dummy0004=0
+Dummy0005=0
+Dummy0006=0
+Dummy0007=0
+
+[Comments]
+Lines=1
+Line1=EDS file for GCAN4056 CANopen Slave
+
+[MandatoryObjects]
+SupportedObjects=3
+1=0x1000
+2=0x1001
+3=0x1018
+
+[1000]
+ParameterName=Device Type
+ObjectType=7
+DataType=0x0007
+AccessType=RO
+PDOMapping=0
+DefaultValue=0x00000000
+
+[1001]
+ParameterName=Error Register
+ObjectType=7
+DataType=0x0005
+AccessType=RO
+PDOMapping=0
+DefaultValue=0x0
+
+[1018]
+SubNumber=5
+ParameterName=Identity Object
+ObjectType=9
+
+[1018sub0]
+ParameterName=Number of entries
+ObjectType=7
+DataType=0x0005
+AccessType=RO
+PDOMapping=0
+LowLimit=4
+HighLimit=4
+DefaultValue=0x4
+
+[1018sub1]
+ParameterName=Vendor ID
+ObjectType=7
+DataType=0x0007
+AccessType=RO
+PDOMapping=0
+DefaultValue=0x00000449
+
+[1018sub2]
+ParameterName=Product Code
+ObjectType=7
+DataType=0x0007
+AccessType=RO
+PDOMapping=0
+DefaultValue=0
+
+[1018sub3]
+ParameterName=Revision Number
+ObjectType=7
+DataType=0x0007
+AccessType=RO
+PDOMapping=0
+DefaultValue=0
+
+[1018sub4]
+ParameterName=Serial number
+ObjectType=7
+DataType=0x0007
+AccessType=RO
+PDOMapping=0
+DefaultValue=0x00000000
+
+[OptionalObjects]
+SupportedObjects=8
+1=0x1005
+2=0x1008
+3=0x1016
+4=0x1017
+5=0x1400
+6=0x1600
+7=0x1800
+8=0x1a00
+
+[1005]
+ParameterName=COB-ID SYNC message
+ObjectType=7
+DataType=0x0007
+AccessType=RW
+PDOMapping=0
+DefaultValue=0x80
+
+[1008]
+ParameterName=Device Name
+ObjectType=7
+DataType=0x0009
+AccessType=Const
+PDOMapping=0
+DefaultValue=4056
+
+[1016]
+SubNumber=2
+ParameterName=Consumer Heartbeat time group
+ObjectType=8
+
+[1016sub0]
+ParameterName=Number of entries
+ObjectType=7
+DataType=0x0005
+AccessType=RO
+PDOMapping=0
+DefaultValue=1
+
+[1016sub1]
+ParameterName=Consumer Heartbeat time
+ObjectType=7
+DataType=0x0007
+AccessType=RW
+PDOMapping=0
+DefaultValue=0
+
+[1017]
+ParameterName=Producer Heartbeat time group
+ObjectType=7
+DataType=0x0006
+AccessType=RW
+PDOMapping=0
+DefaultValue=0
+
+[1400]
+SubNumber=5
+ParameterName=Receive PDO1 parameter
+ObjectType=9
+
+[1400sub0]
+ParameterName=Number of entries
+ObjectType=7
+DataType=0x0005
+AccessType=RO
+PDOMapping=0
+DefaultValue=3
+
+[1400sub1]
+ParameterName=COB-ID
+ObjectType=7
+DataType=0x0007
+AccessType=RW
+PDOMapping=0
+DefaultValue=$NodeID + 0x200
+
+[1400sub2]
+ParameterName=Transmission type
+ObjectType=7
+DataType=0x0005
+AccessType=Rw
+PDOMapping=0
+DefaultValue=255
+
+[1400sub3]
+ParameterName=Inhibit timer
+ObjectType=7
+DataType=0x0006
+AccessType=Rw
+PDOMapping=0
+DefaultValue=0
+
+[1400sub5]
+ParameterName=Eventtimer
+ObjectType=7
+DataType=0x0006
+AccessType=rw
+DefaultValue=0x0
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[1600]
+SubNumber=2
+ParameterName=Receive PDO1 mapping
+ObjectType=9
+
+[1600sub0]
+ParameterName=Number of mapped objects
+ObjectType=7
+DataType=0x0005
+AccessType=RW
+PDOMapping=0
+LowLimit=0
+HighLimit=5
+DefaultValue=0x1
+
+[1600sub1]
+ParameterName=1.mapped object
+ObjectType=7
+DataType=0x0007
+AccessType=RW
+PDOMapping=0
+DefaultValue=0x20100510
+
+[1800]
+SubNumber=5
+ParameterName=Transmit PDO1 parameter
+ObjectType=9
+
+[1800sub0]
+ParameterName=Number of entries
+ObjectType=7
+DataType=0x0005
+AccessType=RO
+PDOMapping=0
+DefaultValue=0x3
+
+[1800sub1]
+ParameterName=COB-ID
+ObjectType=7
+DataType=0x0007
+AccessType=RW
+PDOMapping=0
+DefaultValue=$NodeID + 0x180
+
+[1800sub2]
+ParameterName=Transmission type
+ObjectType=7
+DataType=0x0005
+AccessType=Rw
+PDOMapping=0
+DefaultValue=255
+
+[1800sub3]
+ParameterName=Inhibit timer
+ObjectType=7
+DataType=0x0006
+AccessType=RW
+PDOMapping=0
+DefaultValue=50
+
+[1800sub5]
+ParameterName=event timer
+ObjectType=7
+DataType=0x0006
+AccessType=rw
+DefaultValue=0x0
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[1A00]
+SubNumber=0x2
+ParameterName=1. Transmit PDO mapping parameter
+ObjectType=0x9
+
+[1A00sub0]
+ParameterName=number of mapped objects
+ObjectType=0x7
+DataType=0x0005
+AccessType=rw
+DefaultValue=0x1
+PDOMapping=0x0
+
+[1A00sub1]
+ParameterName=PDO mapping 1. app. object
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x20100110
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[ManufacturerObjects]
+SupportedObjects=10
+1=0x2010
+2=0x2400
+3=0x2401
+4=0x2402
+5=0x2403
+6=0x2404
+7=0x2405
+8=0x2406
+9=0x2407
+10=0x2408
+
+
+
+[2010]
+SubNumber=0x9
+ParameterName=Application data  16bit
+ObjectType=0x8
+
+[2010sub0]
+ParameterName=Number Of Entries
+ObjectType=0x7
+DataType=0x0005
+AccessType=const
+DefaultValue=0x8
+PDOMapping=0x0
+
+[2010sub1]
+ParameterName=Application data Input 16bit #0
+ObjectType=0x7
+DataType=0x0003
+AccessType=ro
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub2]
+ParameterName=Application data Input 16bit #1
+ObjectType=0x7
+DataType=0x0003
+AccessType=ro
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub3]
+ParameterName=Application data Input 16bit #2
+ObjectType=0x7
+DataType=0x0003
+AccessType=ro
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub4]
+ParameterName=Application data Input 16bit #3
+ObjectType=0x7
+DataType=0x0003
+AccessType=ro
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub5]
+ParameterName=Application data OUTput 16bit #4
+ObjectType=0x7
+DataType=0x0003
+AccessType=rw
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub6]
+ParameterName=Application data OUTput 16bit #5
+ObjectType=0x7
+DataType=0x0003
+AccessType=rw
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub7]
+ParameterName=Application data OUTput 16bit #6
+ObjectType=0x7
+DataType=0x0003
+AccessType=rw
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2010sub8]
+ParameterName=Application data OUTput 16bit #7
+ObjectType=0x7
+DataType=0x0003
+AccessType=rw
+DefaultValue=0x0
+PDOMapping=0x1
+LowLimit=0x0
+HighLimit=0xFFFF
+
+[2400]
+ParameterName=type
+ObjectType=0x7
+DataType=0x0005
+AccessType=rw
+DefaultValue=0x02
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFF 
+
+[2401]
+ParameterName=Outio Canlen
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x0007d008
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2402]
+ParameterName=Inputio Canlen Cantime
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x00006308
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2403]
+ParameterName=Input Location
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x04030201
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2404]
+ParameterName=Input Location
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x08070605
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2405]
+ParameterName=Out Canid
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x80000017
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2406]
+ParameterName=Input Canid
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x80000025
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2407]
+ParameterName=Output Location
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x04030201
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF
+
+[2408]
+ParameterName=Output Location
+ObjectType=0x7
+DataType=0x0007
+AccessType=rw
+DefaultValue=0x08070605
+PDOMapping=0x0
+LowLimit=0x0
+HighLimit=0xFFFFFFFF

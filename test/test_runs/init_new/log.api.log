@@ -1,0 +1,11 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: init
+GetVersion() -> 204
+InitMaster(1, node=0, baud=3, block=1) -> 0
+InitMaster(1, node=0, baud=3, block=1) -> 0
+GetFirmwareVersion -> 0 ver=0x0201
+GetMasterMode -> 0 mode=0
+SetMasterMode(1) -> 0
+GetMasterMode -> 0 mode=0
+ShutdownMaster(1) -> 0
+== done

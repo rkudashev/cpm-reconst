@@ -1,0 +1,8 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: sdo_processing
+InitMaster(1, node=0, baud=3, block=1) -> 0
+SDOReadData after'(' -> 0 RDLen=4 RData=[11 22 33 44]
+SDOReadData(block=0) -> 41 RDLen=0
+SDOReadData(block=1 after) -> 0 RDLen=4 RData=[11 22 33 44]
+ShutdownMaster(1) -> 0
+== done

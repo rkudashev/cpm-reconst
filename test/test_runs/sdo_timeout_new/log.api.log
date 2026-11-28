@@ -1,0 +1,8 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: sdo_timeout
+InitMaster(1, node=0, baud=3, block=1) -> 0
+SDOReadData silent -> 35 RDLen=0
+GetRxPDOID silent -> 35 cnt=170
+GetPDOLastData silent -> 35 isNew=170 dlen=170
+ShutdownMaster(1) -> 0
+== done

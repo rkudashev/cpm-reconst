@@ -1,0 +1,10 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: seg_read
+InitMaster(1, node=0, baud=3, block=1) -> 0
+SDOReadData warmup -> 0 RDLen=4
+SDOReadData(0x2100,2) seg -> 0 RDLen=3000
+SDOReadFile(0,3000) -> 15 RDLen=0 RData=[]
+SDOReadFile(2990,100) -> 15 RDLen=0 RData=[]
+SDOReadFile(missing) -> 15 RDLen=0
+ShutdownMaster(1) -> 0
+== done
