@@ -1,0 +1,32 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: r_sdo
+== real: COM3 baud=7 node=1
+InitMaster(3, node=0, baud=7, block=1) -> 0
+SDORead DeviceType (0x1000:0) -> 9 RDLen=0 data=[]
+SDORead DevName (0x1008:0) -> 9 RDLen=0 data=[]
+SDORead VendorID (0x1018:1) -> 9 RDLen=0 data=[]
+SDORead ProductCode (0x1018:2) -> 9 RDLen=0 data=[]
+SDORead Revision (0x1018:3) -> 9 RDLen=0 data=[]
+SDORead Serial (0x1018:4) -> 9 RDLen=0 data=[]
+SDORead SyncCobId (0x1005:0) -> 9 RDLen=0 data=[]
+SDORead HbProducer (0x1017:0) -> 9 RDLen=0 data=[]
+SDORead RPDO1Cob (0x1400:1) -> 9 RDLen=0 data=[]
+SDORead RPDO1Type (0x1400:2) -> 9 RDLen=0 data=[]
+SDORead TPDO1Cob (0x1800:1) -> 9 RDLen=0 data=[]
+SDORead TPDO1Type (0x1800:2) -> 9 RDLen=0 data=[]
+SDORead TPDO1Inhibit (0x1800:3) -> 9 RDLen=0 data=[]
+SDORead TPDO1Event (0x1800:5) -> 9 RDLen=0 data=[]
+SDORead MapCnt R (0x1600:0) -> 9 RDLen=0 data=[]
+SDORead Map R1 (0x1600:1) -> 9 RDLen=0 data=[]
+SDORead MapCnt T (0x1A00:0) -> 9 RDLen=0 data=[]
+SDORead Map T1 (0x1A00:1) -> 9 RDLen=0 data=[]
+SDORead AppEntries (0x2010:0) -> 9 RDLen=0 data=[]
+SDORead Input16 #0 (0x2010:1) -> 9 RDLen=0 data=[]
+SDORead CfgType (0x2400:0) -> 9 RDLen=0 data=[]
+SDORead Missing 0x7777 (0x7777:0) -> 9 RDLen=0 data=[]
+SDOWrite WriteToRO (0x1008:0,4B,[30 30 30 30]) -> 9 RDLen=0 RData=[]
+SDORead HbProducer for write-back -> 9 len=0
+SDOAbortTransmit -> 9
+SDOReadFile(missing) -> 15 RDLen=43690
+ShutdownMaster(3) -> 0
+== done

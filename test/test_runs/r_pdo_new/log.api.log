@@ -1,0 +1,17 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: r_pdo
+== real: COM3 baud=7 node=1
+InitMaster(3, node=0, baud=7, block=1) -> 0
+GetRxPDOID -> 9 cnt=0 ids=[]
+GetTxPDOID -> 9 cnt=0 ids=[]
+InstallPDO(385,tpdo,no=1) -> 9
+GetPDOMapInfo(0x181) -> 27 no=170 RxTx=170 TxType=170 ET=170 Cnt=170 map=[]
+PDOTxType(255) -> 27
+PDOEventTimer(0) -> 27
+NMTChangeState(op) -> 9
+PDORemote(0x181) -> 27 DLen=0 data=[]
+GetPDOLastData -> 27 isNew=170 DLen=170 data=[]
+NMTChangeState(preop) -> 9
+RemovePDO(entry=0) -> 9
+ShutdownMaster(3) -> 0
+== done

@@ -1,0 +1,17 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: r_info
+== real: COM3 baud=7 node=1
+GetVersion -> 204
+InitMaster(3, node=0, baud=7, block=1) -> 0
+GetFirmwareVersion -> 0 ver=21304
+GetMasterMode -> 0 mode=0
+SetMasterMode(1) -> 0
+GetMasterMode -> 0 mode=1
+SetMasterMode(0) -> 0
+GetMasterMode -> 0 mode=0
+GetCANStatus -> 0
+MasterSendBootupMsg -> 13
+DelayAndResponseTimeout(node=0,0,200) -> 9
+ShutdownMaster(3) -> 0
+ShutdownMaster(twice) -> 7
+== done

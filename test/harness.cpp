@@ -66,6 +66,11 @@ void DummyISR(void) {}
 MockCfg g_cfg;
 Api     g_api;
 
+BYTE g_com = 1;
+BYTE g_baud = 3;
+BYTE g_node = 0;
+bool g_realMode = false;
+
 #define FAKE_HI 0x00005A5AULL          // старшие 32 бита фейкового хэндла
 
 static CRITICAL_SECTION g_devCs;
@@ -660,17 +665,41 @@ int main(int argc, char **argv)
     int i, scen = -1;
 
     if (argc < 4) {
-        printf("usage: testharness.exe <dll> <scenario> <logprefix>\n");
-        printf("scenarios:");
+        printf("usage: testharness.exe <dll> <scenario> <logprefix> [--real COM [--baud B] [--node N]]\n");
+        printf("mock scenarios:");
         for (i = 0; i < g_scenarioCount; i++) printf(" %s", g_scenarios[i].name);
+        printf("\nreal scenarios:");
+        for (i = 0; i < g_realScenarioCount; i++) printf(" %s", g_realScenarios[i].name);
         printf("\n");
         return 2;
     }
     dllPath = argv[1]; scenName = argv[2]; prefix = argv[3];
 
-    for (i = 0; i < g_scenarioCount; i++)
-        if (strcmp(g_scenarios[i].name, scenName) == 0) { scen = i; break; }
-    if (scen < 0) { printf("unknown scenario: %s\n", scenName); return 2; }
+    /* [--real COM [--baud B] [--node N]] — реальное железо вместо мока */
+    {
+        int a = 4;
+        if (a < argc && strcmp(argv[a], "--real") == 0) {
+            g_realMode = true;
+            if (a + 1 >= argc) { printf("--real requires COM port number\n"); return 2; }
+            g_com = (BYTE)atoi(argv[a + 1]);
+            a += 2;
+            while (a + 1 < argc) {
+                if (strcmp(argv[a], "--baud") == 0)      { g_baud = (BYTE)atoi(argv[a + 1]); a += 2; }
+                else if (strcmp(argv[a], "--node") == 0) { g_node = (BYTE)atoi(argv[a + 1]); a += 2; }
+                else break;
+            }
+        }
+    }
+
+    if (g_realMode) {
+        for (i = 0; i < g_realScenarioCount; i++)
+            if (strcmp(g_realScenarios[i].name, scenName) == 0) { scen = i; break; }
+        if (scen < 0) { printf("unknown real scenario: %s\n", scenName); return 2; }
+    } else {
+        for (i = 0; i < g_scenarioCount; i++)
+            if (strcmp(g_scenarios[i].name, scenName) == 0) { scen = i; break; }
+        if (scen < 0) { printf("unknown scenario: %s\n", scenName); return 2; }
+    }
 
     sprintf(path, "%s.api.log", prefix);
     g_apiLogF = fopen(path, "w");
@@ -678,17 +707,19 @@ int main(int argc, char **argv)
     g_devLogF = fopen(path, "w");
     if (!g_apiLogF || !g_devLogF) { printf("cannot open logs\n"); return 2; }
 
-    DeviceInit();
-    LoadRealApis();
+    if (!g_realMode) { DeviceInit(); LoadRealApis(); }
 
     h = LoadLibraryExA(dllPath, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!h) { printf("LoadLibrary(%s) failed: %lu\n", dllPath, (unsigned long)GetLastError()); return 2; }
     if (!LoadApiTable(h)) return 2;
-    InstallIatHooks(h);
+    if (!g_realMode) InstallIatHooks(h);
 
     ApiLog("== dll: %s", dllPath);
     ApiLog("== scenario: %s", scenName);
-    g_scenarios[scen].fn();
+    if (g_realMode)
+        ApiLog("== real: COM%d baud=%d node=%d", g_com, g_baud, g_node);
+    if (g_realMode) g_realScenarios[scen].fn();
+    else            g_scenarios[scen].fn();
     ApiLog("== done");
 
     fclose(g_apiLogF);

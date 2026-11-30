@@ -1,0 +1,42 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: r_eds
+== real: COM3 baud=7 node=1
+InitMaster(3, node=0, baud=7, block=1) -> 0
+EDS_Load(GCAN,block=1) -> 0
+Stash SyncCobId (0x1005:0) -> 0 RDLen=4 data=[cc cc cc cc]
+Stash HbProducer (0x1017:0) -> 0 RDLen=2 data=[cc cc]
+Stash GuardTime (0x100C:0) -> 0 RDLen=2 data=[cc cc]
+Stash LifeFactor (0x100D:0) -> 0 RDLen=1 data=[cc]
+Stash RPDO1Cob (0x1400:1) -> 0 RDLen=4 data=[01 02 00 00]
+Stash RPDO1Type (0x1400:2) -> 0 RDLen=1 data=[cc]
+Stash RPDO1Inhibit (0x1400:3) -> 0 RDLen=2 data=[cc cc]
+Stash RPDO1Event (0x1400:5) -> 0 RDLen=2 data=[cc cc]
+Stash MapCnt R (0x1600:0) -> 0 RDLen=1 data=[cc]
+Stash Map R1 (0x1600:1) -> 0 RDLen=4 data=[cc cc cc cc]
+Stash TPDO1Cob (0x1800:1) -> 0 RDLen=4 data=[81 01 00 00]
+Stash TPDO1Type (0x1800:2) -> 0 RDLen=1 data=[cc]
+Stash TPDO1Inhibit (0x1800:3) -> 0 RDLen=2 data=[cc cc]
+Stash TPDO1Event (0x1800:5) -> 0 RDLen=2 data=[cc cc]
+Stash MapCnt T (0x1A00:0) -> 0 RDLen=1 data=[cc]
+Stash Map T1 (0x1A00:1) -> 0 RDLen=4 data=[cc cc cc cc]
+GetSYNCID -> 0 cob=0x04CC
+GetRxPDOID after EDS -> 0 cnt=1 ids=[01 02]
+SDOWrite restore (0x1005:0,4B,[cc cc cc cc]) -> 0 RDLen=0 RData=[cc cc cc cc]
+SDOWrite restore (0x1017:0,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x100C:0,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x100D:0,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1400:1,4B,[01 02 00 00]) -> 27 RDLen=0 RData=[]
+SDOWrite restore (0x1400:2,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1400:3,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x1400:5,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x1600:0,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1600:1,4B,[cc cc cc cc]) -> 0 RDLen=0 RData=[cc cc cc cc]
+SDOWrite restore (0x1800:1,4B,[81 01 00 00]) -> 27 RDLen=0 RData=[]
+SDOWrite restore (0x1800:2,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1800:3,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x1800:5,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x1A00:0,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1A00:1,4B,[cc cc cc cc]) -> 0 RDLen=0 RData=[cc cc cc cc]
+RemoveNode -> 0
+ShutdownMaster(3) -> 0
+== done

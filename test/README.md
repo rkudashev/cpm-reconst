@@ -13,8 +13,9 @@
 
 | Файл | Назначение |
 |------|------------|
-| `harness.h/.cpp` | IAT-хуки (CreateFileA/ReadFile/WriteFile/CloseHandle/SetCommState/GetCommState/SetCommTimeouts → виртуальный девайс), мок прошивки, логи |
-| `scenarios.cpp` | 27 сценариев: 14 базовых (init, sdo_rw, sdo_processing, sdo_timeout, seg_read, pdo_fast, pdo_info, node_mgmt, pdo_config, sync_misc, events, slave_resp, eds, err_paths) + 13 `u_*` из фирменной утилиты CPMUtility.exe (см. `../docs/utility_scenarios.md`) |
+| `harness.h/.cpp` | IAT-хуки (CreateFileA/ReadFile/WriteFile/CloseHandle/SetCommState/GetCommState/SetCommTimeouts → виртуальный девайс), мок прошивки, логи; режим `--real COM` — без хуков, работа с реальным портом |
+| `scenarios.cpp` | 27 мочных сценариев: 14 базовых (init, sdo_rw, sdo_processing, sdo_timeout, seg_read, pdo_fast, pdo_info, node_mgmt, pdo_config, sync_misc, events, slave_resp, eds, err_paths) + 13 `u_*` из фирменной утилиты CPMUtility.exe (см. `../docs/utility_scenarios.md`) |
+| `scenarios_real.cpp` | 9 сценариев реального железа (`r_*`), отдельный реестр — доступны только в режиме `--real` |
 | `compare.py` | сравнение пары логов (используется и отдельно, и из run_all.py) |
 | `run_all.py` | матрица: сценарии × {оригинал, реконструкция}; сравнение — в docker-образе `book-ocr` (python 3.12), т.к. локальный python 3.4 |
 | `../eds/` | реальные EDS-файлы (GCAN-4056, MK523), копируются в рабочий каталог сценариев с «eds» в имени (`eds`, `u_eds`) |
@@ -28,7 +29,7 @@
 cd "vc 64-bit lib"
 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" rea-mingw bash -c '
   x86_64-w64-mingw32-g++ -shared -DI7565CPM_API_EXPORTS -O1 -o I7565CPM_reconstructed/I7565CPM_rebuilt.dll I7565CPM_reconstructed/I7565CPM.cpp I7565CPM_reconstructed/I7565CPM.def -lwinmm -static-libgcc
-  x86_64-w64-mingw32-g++ -O1 -std=c++14 -o I7565CPM_reconstructed/test/testharness.exe I7565CPM_reconstructed/test/harness.cpp I7565CPM_reconstructed/test/scenarios.cpp -static-libgcc -static-libstdc++'
+  x86_64-w64-mingw32-g++ -O1 -std=c++14 -o I7565CPM_reconstructed/test/testharness.exe I7565CPM_reconstructed/test/harness.cpp I7565CPM_reconstructed/test/scenarios.cpp I7565CPM_reconstructed/test/scenarios_real.cpp -static-libgcc -static-libstdc++'
 
 # матрица (Git Bash; testharness.exe — Windows-PE, выполняется на хосте)
 cd I7565CPM_reconstructed/test
@@ -41,6 +42,70 @@ py -I run_all.py u_eds      # только сценарии из утилиты:
 `test_runs/<сценарий>_<orig|new>/` для разбора расхождений. Полная матрица
 идёт ~30 с (в `u_scan`, `u_addnode`, `u_connect` есть намеренные ожидания
 таймаутов).
+
+## Реальное железо (run_real.py + scenarios_real.cpp)
+
+Те же дифференциальные прогоны, но против настоящей шины: сценарии `r_*`
+живут в отдельном файле `scenarios_real.cpp` (свой реестр, в мочном режиме
+недоступны), каркас запускается с флагом `--real COM` и **не** подменяет
+COM-порт — DLL работают с реальным адаптером I-7565-CPM и узлом.
+
+```bash
+# батарея с автоопределением: r_probe ищет скорость (от 1 Мбит вниз) и node-id
+py -I run_real.py 3
+# скорость/узел известны — probe пропускается (предпочтительно, см. bus-off ниже)
+py -I run_real.py 3 --baud 7 --node 1
+# одиночный сценарий (r_diag — сырой CAN-статус адаптера, не для сравнения)
+py -I run_real.py 3 --baud 7 --node 1 r_sdo
+```
+
+- сравнивается `api.log` (коды возврата + буферы); `dev.log` в реальном
+  режиме пуст — кадров шины каркас не видит (сниффера нет);
+- каждый меняющий узел сценарий делает stash/restore словаря: читает объекты
+  и пишет назад ровно те байты, что устройство реально отдало (короткое
+  чтение или отказ не превращаются в запись мусора), поэтому прогон каждой
+  DLL стартует в одинаковом состоянии узла;
+- `r_nmt` — живая работа с NMT: `AddNode(mode=2)` → `NMTGetState` (127,
+  Pre-operational после boot-up) → `Operational` (5) → `Pre-operational`
+  (127) → `Reset Node` (129) → 127 → `Reset Communication` (130) → 127;
+  адаптер принимает NMT только к узлам из своего списка, поэтому отвергнутый
+  путь (NMT без AddNode → 9) покрыт в `r_pdo`/`r_sdo`;
+- `r_eds` (конфигурация по реальному EDS) идёт последним: stash снимается
+  после конфигурации и restore возвращает узел в то же состояние. Словарь
+  GCAN живёт в ОЗУ — заводские значения возвращаются перезапуском питания
+  узла (команду сохранения 0x1010 батарея не подаёт);
+- итог на стенде I-7565-CPM (COM3) + GCAN-4056 (1 Мбит, node 1): **7/7**.
+
+Нюансы, выявленные железом и учтённые в каркасе:
+
+- после `ShutdownMaster` адаптеру/FTDI нужно время: мгновенный re-open
+  проходит, но рукопожатие `$00M` остаётся без ответа (оригинал при этом
+  «возвращает» случайный остаток AX). Между закрытием и следующим
+  `InitMaster` — пауза и до 5 попыток; число попыток в лог не пишется;
+- скан выполняет сам адаптер и занимает больше 300 мс — таймауты сценариев
+  3000 мс;
+- прошивки узлов без авто-выхода из bus-off (GCAN-4056) глохнут от кадров
+  неверных скоростей и оживают только после перезапуска питания: `r_probe`
+  идёт от 1 Мбит вниз, а при известных скорости/узле — сразу `--baud/--node`;
+- адаптер отвечает статусом 9 (NodeErr) на операции с узлом, не добавленным
+  через `AddNode`, и 27 (COBIDErr) — на PDO-операции с неустановленным
+  COB-ID; эти статусы и поймали расхождения из следующего абзаца.
+
+Найдено на железе и исправлено в реконструкции (мок это не ловил — его
+статусы всегда 0):
+
+1. `InitGlobals` должен заполнять `g_nodeId` значением 0xFF, а не 0: после
+   несостоявшего `InitMaster` реконструкция считала мастер инициализированным
+   (`CheckMaster` проходил) и `ScanNode`/`ShutdownMaster` уходили в порт
+   вместо отказа 7;
+2. одиннадцать экспортов не возвращали байт статуса устройства при доставке
+   кадра-статуса, возвращая 0: `SDOWriteData`, `NMTGetState`, `GetRxPDOID`,
+   `GetTxPDOID`, `PDORemote`, `ReadLastEMCY`, `GetMasterMode`,
+   `GetFirmwareVersion`, `GetSYNCID`, `GetEMCYID`, `GetCyclicSYNCInfo`,
+   `GetMultiPDOData`; `PDORemote` вдобавок не записывал `*DLen` (оригинал
+   кладёт туда длину доставки даже для кадра-статуса — в логе 0).
+
+Итоговые прогоны: мок **27/27** + железо **7/7**.
 
 ## Покрытие
 

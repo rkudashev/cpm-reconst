@@ -295,7 +295,11 @@ static void InitGlobals(void)   // оригинал FUN_180001010
     int i, s, c;
 
     InitializeCriticalSection(&g_cs);
-    memset(g_nodeId, 0, sizeof(g_nodeId));
+    // [оригинал: _DAT_180530578 = 0xFFFFFFFFFFFFFFFF] все слоты «не инициализированы».
+    // 0xFF, не 0: иначе после несостоявшего InitMaster (порт открыт, handshake
+    // сорвался) CheckMaster считал бы мастер инициализированным — на реальном
+    // железе это видно сразу (ScanNode/Shutdown идут в порт вместо отказа 7).
+    memset(g_nodeId, 0xFF, sizeof(g_nodeId));
     memset(g_isr, 0, sizeof(g_isr));
     memset(g_evt, 0, sizeof(g_evt));
     for (i = 0; i < 8; i++)
@@ -1334,6 +1338,8 @@ WORD CALLBACK I7565CPM_GetMasterMode(BYTE ComPort, BYTE *Mode, BYTE BlockMode)
     result = CmdData(ComPort, CMD_GET_MASTER_MODE, node, 0, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_MASTER_MODE, node),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0)
         *Mode = rdata[0];
     return result;
@@ -1355,6 +1361,8 @@ WORD CALLBACK I7565CPM_GetFirmwareVersion(BYTE ComPort, WORD *Fir_Ver, BYTE Bloc
     result = CmdData(ComPort, CMD_GET_FIRMWARE_VER, node, 0, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_FIRMWARE_VER, node),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0)
         *Fir_Ver = get_le16(rdata, 0);
     return result;
@@ -1606,6 +1614,8 @@ WORD CALLBACK I7565CPM_NMTGetState(BYTE ComPort, BYTE Node, BYTE *State, BYTE Bl
     result = CmdData(ComPort, CMD_NMT_GET_STATE, Node, 1, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_NMT_GET_STATE, Node),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0)
         *State = rdata[0];
     return result;
@@ -1730,6 +1740,8 @@ WORD CALLBACK I7565CPM_SDOWriteData(BYTE ComPort, BYTE Node, WORD Index, BYTE Su
     rlen = 0;
     if (BlockMode)
         result = WaitResponse(ComPort, CMD_SDO_WRITE, Node, BlockMode, &status, &rlen, rdata);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0) {
         if (rdata[0] & 0x80) {                     // SDO abort
             *RDLen = 4;
@@ -1825,7 +1837,11 @@ WORD CALLBACK I7565CPM_PDORemote(BYTE ComPort, WORD Cobid, BYTE *DLen,
     result = CmdData(ComPort, CMD_PDO_REMOTE, Cobid, 2, params, 1,
                 SdoRec(g_port[ComPort].slot, CMD_PDO_REMOTE, Cobid),
                 BlockMode, false, rdata, &rlen, &status);
-    if (result == 0 && status != DEV_EMPTY) {              // разбор при доставке, без проверки status
+    if (result == 0 && status != 0) {
+        *DLen = (BYTE)rlen;                   // [оригинал] длина доставки — даже у кадра-статуса (0)
+        return status;                        // [оригинал] статус устройства
+    }
+    if (result == 0) {
         *DLen = (BYTE)rlen;
         memcpy(RData, rdata, rlen);
     }
@@ -1924,6 +1940,8 @@ WORD CALLBACK I7565CPM_GetMultiPDOData(BYTE ComPort, BYTE PDOCnt, WORD *Cobid,
 
     if (rec->flag == 1) {
         result = WaitResponse(ComPort, CMD_GET_MULTI_PDO, 0, BlockMode, &status, &rlen, buf);
+        if (result == 0 && status != 0)
+            return status;                            // [оригинал] статус устройства
         if (result == 0 && status == 0) {
             memcpy(IsNew, buf + 1, buf[0]);
             memcpy(DLen, buf + 1 + buf[0], buf[0]);
@@ -1962,6 +1980,8 @@ WORD CALLBACK I7565CPM_GetMultiPDOData(BYTE ComPort, BYTE PDOCnt, WORD *Cobid,
         if (result != CPM_Wait) return result;
         Sleep(1);
     }
+    if (status != 0)
+        return status;                                // [оригинал] статус устройства
     if (status == 0) {
         memcpy(IsNew, buf + 1, n);
         memcpy(DLen, buf + 1 + n, n);
@@ -1987,6 +2007,8 @@ static WORD GetPdoIdList(BYTE ComPort, BYTE Node, BYTE cmd,
     result = CmdData(ComPort, cmd, Node, 1, NULL, 0,
                 PdoRec(g_port[ComPort].slot, cmd, Node),
                 BlockMode, false, data, &len, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status != DEV_EMPTY) {              // разбор при доставке, без проверки status
         *PDO_Cnt = (BYTE)(len >> 1);
         memcpy(Id_List, data, len);
@@ -2314,6 +2336,8 @@ WORD CALLBACK I7565CPM_GetSYNCID(BYTE ComPort, BYTE Node, WORD *Cobid, BYTE Bloc
     result = CmdData(ComPort, CMD_GET_SYNC_ID, Node, 1, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_SYNC_ID, Node),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0)
         *Cobid = get_le16(rdata, 0);
     return result;
@@ -2354,6 +2378,8 @@ WORD CALLBACK I7565CPM_GetCyclicSYNCInfo(BYTE ComPort, WORD *Cobid, WORD *Timer,
     result = CmdData(ComPort, CMD_GET_CYCLIC_SYNC, 0, 0, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_CYCLIC_SYNC, 0),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status != DEV_EMPTY) {              // разбор при доставке, без проверки status
         for (i = 0; i < 5; i++) {
             Cobid[i] = get_le16(rdata, i * 8 + 0);
@@ -2410,6 +2436,8 @@ WORD CALLBACK I7565CPM_GetEMCYID(BYTE ComPort, BYTE Node, WORD *Cobid, BYTE Bloc
     result = CmdData(ComPort, CMD_GET_EMCY_ID, Node, 1, NULL, 0,
                 PdoRec(g_port[ComPort].slot, CMD_GET_EMCY_ID, Node),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0)
         *Cobid = get_le16(rdata, 0);
     return result;
@@ -2433,6 +2461,8 @@ WORD CALLBACK I7565CPM_ReadLastEMCY(BYTE ComPort, BYTE Node, BYTE *IsNew,
     result = CmdData(ComPort, CMD_READ_LAST_EMCY, Node, 1, NULL, 0,
                 PdoRec(slot, CMD_READ_LAST_EMCY, Node),
                 BlockMode, false, rdata, &rlen, &status);
+    if (result == 0 && status != 0)
+        return status;                                // [оригинал] статус устройства
     if (result == 0 && status == 0 && rdata[0] != 0xFF) {
         *IsNew = rdata[0];
         if (g_isr[ISR_EMCY][slot] != NULL)

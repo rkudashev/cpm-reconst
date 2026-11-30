@@ -1,0 +1,37 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: r_probe
+== real: COM3 baud=3 node=0
+GetVersion -> 204
+InitMaster(baud=0) -> 0
+ScanNode(1,127 baud=0) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=0) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=1) -> 0
+ScanNode(1,127 baud=1) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=1) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=2) -> 0
+ScanNode(1,127 baud=2) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=2) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=3) -> 0
+ScanNode(1,127 baud=3) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=3) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=4) -> 0
+ScanNode(1,127 baud=4) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=4) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=5) -> 0
+ScanNode(1,127 baud=5) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=5) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=6) -> 0
+ScanNode(1,127 baud=6) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=6) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+InitMaster(baud=7) -> 0
+ScanNode(1,127 baud=7) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ScanNode(0,0 baud=7) -> 0 list=[00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+ShutdownMaster -> 0
+== done

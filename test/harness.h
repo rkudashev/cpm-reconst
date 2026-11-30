@@ -238,6 +238,13 @@ struct MockCfg
 extern MockCfg   g_cfg;
 extern Api       g_api;
 
+// Порт/скорость/node-id. В мочном режиме g_com=1, g_baud=3 (как раньше);
+// в реальном (--real COM [--baud B] [--node N]) — из командной строки.
+extern BYTE g_com;
+extern BYTE g_baud;
+extern BYTE g_node;
+extern bool g_realMode;   // true: COM-порт не подменяется, DLL работает с железом
+
 // Лог вызовов API (api.log). Однострочный, детерминированный формат.
 void ApiLog(const char *fmt, ...);
 // Строка hex-дампа "0a 1b ...", пишется в api.log через ApiLog("%s", ...)
@@ -254,5 +261,10 @@ struct Scenario
 };
 extern const Scenario g_scenarios[];
 extern const int      g_scenarioCount;
+
+// Отдельный реестр сценариев для реального железа (scenarios_real.cpp).
+// В режиме --real ищутся только они — мочные сценарии к железу не допускаются.
+extern const Scenario g_realScenarios[];
+extern const int      g_realScenarioCount;
 
 #endif // HARNESS_H__

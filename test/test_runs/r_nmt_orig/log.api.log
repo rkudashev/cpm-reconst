@@ -1,0 +1,26 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: r_nmt
+== real: COM3 baud=7 node=1
+InitMaster(3, node=0, baud=7, block=1) -> 0
+AddNode(1,manual) -> 0
+Stash HbProducer (0x1017:0) -> 0 RDLen=2 data=[cc cc]
+Stash GuardTime (0x100C:0) -> 0 RDLen=2 data=[cc cc]
+Stash LifeFactor (0x100D:0) -> 0 RDLen=1 data=[cc]
+Stash HbConsumer (0x1016:1) -> 0 RDLen=1 data=[00]
+NMTGetState -> 0 state=127 Pre-operational
+NMTChangeState(op) -> 0
+NMTGetState -> 0 state=5
+NMTChangeState(preop) -> 0
+NMTGetState -> 0 state=127
+NMTChangeState(129 reset node) -> 0
+NMTGetState -> 0 state=127
+NMTChangeState(130 reset comm) -> 0
+NMTGetState -> 0 state=127
+NMTGetState(99) -> 9 state=170
+SDOWrite restore (0x1017:0,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x100C:0,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x100D:0,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1016:1,1B,[00]) -> 0 RDLen=0 RData=[00]
+RemoveNode(1) -> 0
+ShutdownMaster(3) -> 0
+== done

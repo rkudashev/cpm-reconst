@@ -1,0 +1,39 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: r_events
+== real: COM3 baud=7 node=1
+InitMaster(3, node=0, baud=7, block=1) -> 0
+InstallNMTErrISR -> 0
+InstallEMCYISR -> 0
+InstallBootUpISR -> 0
+InstallReadSDOISR -> 9
+InstallWriteSDOISR -> 9
+InstallRxPDOISR -> 9
+InstallRemotePDOISR -> 9
+AddNode(1,auto) -> 0
+Stash HbProducer (0x1017:0) -> 0 RDLen=2 data=[cc cc]
+Stash GuardTime (0x100C:0) -> 0 RDLen=2 data=[cc cc]
+Stash LifeFactor (0x100D:0) -> 0 RDLen=1 data=[cc]
+Stash HbConsumer (0x1016:1) -> 0 RDLen=1 data=[00]
+GetBootUpNodeAfterAdd -> 15 port=170 node=170
+GetBootUpNodeAfterAdd(again) -> 15
+GetEMCYData(empty) -> 15
+GetNMTError(empty) -> 15
+GetMasterReadSDOEvent(empty) -> 15
+GetMasterWriteSDOEvent(empty) -> 15
+GetMasterRemotePDOEvent(empty) -> 15
+GetMasterRxPDOEvent(empty) -> 15
+ReadLastEMCY -> 15 isNew=170
+SDOWrite restore (0x1017:0,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x100C:0,2B,[cc cc]) -> 0 RDLen=0 RData=[cc cc]
+SDOWrite restore (0x100D:0,1B,[cc]) -> 0 RDLen=0 RData=[cc]
+SDOWrite restore (0x1016:1,1B,[00]) -> 0 RDLen=0 RData=[00]
+RemoveNode(1) -> 0
+RemoveNMTErrISR -> 0
+RemoveEMCYISR -> 0
+RemoveBootUpISR -> 0
+RemoveReadSDOISR -> 9
+RemoveWriteSDOISR -> 9
+RemoveRxPDOISR -> 9
+RemoveRemotePDOISR -> 9
+ShutdownMaster(3) -> 0
+== done
