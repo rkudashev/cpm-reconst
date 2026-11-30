@@ -1,0 +1,16 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_pm_thread
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7) -> 0
+второй поток заблокирован в DLL: да
+SDOWriteData(7,0x320B:1,2B,[64 00]) -> 0
+pool: SDOReadData(0x3200:1) -> 0 RDLen=4 data=[11 22 33 44]
+pool: SDOReadData(0x3200:2) -> 0 RDLen=4 data=[11 22 33 44]
+pool: SDOReadData(0x3200:3) -> 0 RDLen=4 data=[11 22 33 44]
+pool: SDOReadData(0x3200:4) -> 0 RDLen=4 data=[11 22 33 44]
+второй поток заблокирован в DLL: да
+SDOReadData(7,0x3200:1) -> 0 RDLen=4 data=[11 22 33 44]
+UI: SDOWriteData(0x320B:1) -> 0, SDOWriteData(0x320B:2) -> 0
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done

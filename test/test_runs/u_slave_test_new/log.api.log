@@ -1,0 +1,20 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_slave_test
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7,mode=2,block=0) -> 41
+AddNode(7) poll -> 0  RemoveNode=1
+Test 0x1000-0x00 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1005-0x00 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1008-0x00 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1014-0x00 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1400-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1401-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1402-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1403-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1800-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1801-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1802-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+Test 0x1803-0x01 -> 0 RDLen=4 data=[11 22 33 44]
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done

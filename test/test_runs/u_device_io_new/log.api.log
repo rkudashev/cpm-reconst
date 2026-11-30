@@ -1,0 +1,86 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_device_io
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7) -> 0
+SDOReadData(7,0x6000:1) -> 0 RDLen=4 data=[11 22 33 44]
+SDOReadData(7,0x6000:2) -> 0 RDLen=4 data=[11 22 33 44]
+SDOReadData(7,0x6200:1) -> 0 RDLen=4 data=[11 22 33 44]
+SDOReadData(7,0x6200:2) -> 0 RDLen=4 data=[11 22 33 44]
+SDOWriteData(7,0x6200:1,1B,[01]) -> 0
+SDOWriteData(7,0x6200:1,1B,[02]) -> 0
+SDOWriteData(7,0x6200:1,1B,[04]) -> 0
+SDOWriteData(7,0x6200:1,1B,[08]) -> 0
+SDOWriteData(7,0x6200:1,1B,[10]) -> 0
+SDOWriteData(7,0x6200:1,1B,[20]) -> 0
+SDOWriteData(7,0x6200:1,1B,[40]) -> 0
+SDOWriteData(7,0x6200:1,1B,[80]) -> 0
+SDOWriteData(7,0x6200:2,1B,[01]) -> 0
+SDOWriteData(7,0x6200:2,1B,[02]) -> 0
+SDOWriteData(7,0x6200:2,1B,[04]) -> 0
+SDOWriteData(7,0x6200:2,1B,[08]) -> 0
+SDOWriteData(7,0x6200:2,1B,[10]) -> 0
+SDOWriteData(7,0x6200:2,1B,[20]) -> 0
+SDOWriteData(7,0x6200:2,1B,[40]) -> 0
+SDOWriteData(7,0x6200:2,1B,[80]) -> 0
+SDOWriteData(7,0x1800:5,2B,[e8 03]) -> 0
+DI tick: GetPDOLastData(0x187) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+DI tick: GetPDOLastData(0x187) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+DI tick: GetPDOLastData(0x187) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+SDOWriteData(7,0x1800:5,2B,[00 00]) -> 0
+DI tick after stop: GetPDOLastData(0x187) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+SDOWriteData(7,0x2004:1,1B,[08]) -> 0
+SDOWriteData(7,0x1801:5,2B,[e8 03]) -> 0
+SDOWriteData(7,0x2004:5,1B,[0e]) -> 0
+SDOWriteData(7,0x1802:5,2B,[e8 03]) -> 0
+SDOWriteData(7,0x1803:5,2B,[e8 03]) -> 0
+AI tick ch0-3: GetPDOLastData(0x287) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+AI tick ch4-7: GetPDOLastData(0x387) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+AI tick ch8-9: GetPDOLastData(0x487) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+SDOWriteData(7,0x1801:5,2B,[00 00]) -> 0
+SDOWriteData(7,0x1802:5,2B,[00 00]) -> 0
+SDOWriteData(7,0x2004:0,1B,[20]) -> 0
+SDOWriteData(7,0x6423:0,1B,[01]) -> 0
+SDOWriteData(7,0x6421:1,1B,[00]) -> 0
+SDOWriteData(7,0x6424:1,4B,[50 c3 00 00]) -> 0
+SDOWriteData(7,0x6425:1,4B,[b0 3c 00 00]) -> 0
+SDOWriteData(7,0x6426:1,4B,[00 c3 00 00]) -> 0
+RTD tick: GetPDOLastData(0x287) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+SDOWriteData(7,0x2004:1,1B,[33]) -> 0
+SDOWriteData(7,0x6411:1,2B,[00 40]) -> 0
+SDOWriteData(7,0x6411:1,2B,[00 00]) -> 0
+SDOWriteData(7,0x2004:7,1B,[33]) -> 0
+SDOWriteData(7,0x6411:2,2B,[ff 0f]) -> 0
+SDOWriteData(7,0x6200:1,1B,[01]) -> 0
+SDOWriteData(7,0x3102:1,4B,[40 42 0f 00]) -> 0
+SDOWriteData(7,0x3103:1,2B,[40 fa]) -> 0
+SDOWriteData(7,0x3100:1,1B,[01]) -> 0
+SDOWriteData(7,0x3100:1,1B,[00]) -> 0
+SDOWriteData(7,0x1A04:0,1B,[02]) -> 0
+SDOWriteData(7,0x1804:1,4B,[70 05 00 00]) -> 0
+SDOWriteData(7,0x1804:2,1B,[ff]) -> 0
+SDOWriteData(7,0x1801:5,2B,[f4 01]) -> 0
+SDOWriteData(7,0x1802:5,2B,[f4 01]) -> 0
+SDOWriteData(7,0x1803:5,2B,[f4 01]) -> 0
+SDOWriteData(7,0x1804:5,2B,[f4 01]) -> 0
+Cnt tick 0/1: GetPDOLastData(0x287) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 2/3: GetPDOLastData(0x387) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 4/5: GetPDOLastData(0x487) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 6/7: GetPDOLastData(0x570) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 0/1: GetPDOLastData(0x287) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 2/3: GetPDOLastData(0x387) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 4/5: GetPDOLastData(0x487) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+Cnt tick 6/7: GetPDOLastData(0x570) -> 0 IsNew=1  обновление [a1 a2 a3 a4 a5 a6]
+SDOWriteData(7,0x3002:1,1B,[01]) -> 0
+SDOWriteData(7,0x3002:2,1B,[01]) -> 0
+SDOWriteData(7,0x3002:3,1B,[01]) -> 0
+SDOWriteData(7,0x3002:4,1B,[01]) -> 0
+SDOWriteData(7,0x3002:5,1B,[01]) -> 0
+SDOWriteData(7,0x3002:6,1B,[01]) -> 0
+SDOWriteData(7,0x3002:7,1B,[01]) -> 0
+SDOWriteData(7,0x1801:5,2B,[00 00]) -> 0
+SDOWriteData(7,0x1802:5,2B,[00 00]) -> 0
+SDOWriteData(7,0x1803:5,2B,[00 00]) -> 0
+SDOWriteData(7,0x1804:5,2B,[00 00]) -> 0
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done

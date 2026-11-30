@@ -1,0 +1,21 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_eds
+InitMaster(1, node=0, baud=3, block=1) -> 0
+EDS_Load(7,"MK523.eds",delay=1,rto=200,block=0) -> 41
+EDS_Load(7) poll -> 0
+GetSYNCID(7) -> 0 cob=0x0080 ""
+GetEMCYID(7) -> 0 cob=0x0091 ""
+GetRxPDOID(7) -> 0 cnt=3 ids=[85 01 85 02 85 03]
+  RxPDO: GetPDOMapInfo(0x185) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+  RxPDO: GetPDOMapInfo(0x285) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+  RxPDO: GetPDOMapInfo(0x385) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+GetTxPDOID(7) -> 0 cnt=2 ids=[c5 01 c5 02]
+  TxPDO: GetPDOMapInfo(0x1C5) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+  TxPDO: GetPDOMapInfo(0x2C5) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+EDS_Load(8,"missing.eds",delay=1,rto=200,block=0) -> 41
+EDS_Load(8) poll -> 50
+"EDS File Load Error = 50"
+EDS_Load(9,"GCAN-4056-230811.eds",delay=1,rto=200,block=0) -> 41
+EDS_Load(9) poll -> 0
+ShutdownMaster(1) -> 0
+== done

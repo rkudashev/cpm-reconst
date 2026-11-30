@@ -34,9 +34,20 @@ void ApiLog(const char *fmt, ...)
     fflush(g_apiLogF);
 }
 
+// Буфер — потоковый: RX-поток DLL логирует свои кадры (keep-alive, запрос
+// следующего сегмента) через ту же HexStr параллельно с основным потоком.
+// Общий статический буфер давал гонку — в чужих строках лога оказывались
+// обрывки «3a 01 40». Внутри одного потока буфер по-прежнему один: второй
+// вызов HexStr до использования первого затирает результат.
+#ifdef _MSC_VER
+#define HARNESS_THREAD_LOCAL __declspec(thread)
+#else
+#define HARNESS_THREAD_LOCAL __thread
+#endif
+
 char *HexStr(const BYTE *p, int n)
 {
-    static char buf[16384];
+    static HARNESS_THREAD_LOCAL char buf[16384];
     int i, k = 0;
     if (n > 5000) n = 5000;                       // 5000*3 < размер буфера
     for (i = 0; i < n; i++) {
@@ -69,6 +80,8 @@ static std::vector<std::vector<BYTE> > g_events;      // очередь собы
 static BYTE g_lastReq[256][16];                       // последний запрос по классам
 static BYTE g_lastReqLen[256];
 static bool g_followup[256];                          // после '(' выслать данные
+static int  g_holdPending = 0;                        // запрос holdCls отправлен, ждём его отмену
+static int  g_releasePending = 0;                     // триггер releaseCls отвечен, ждём его отмену
 // сегментное SDO-чтение
 static bool  g_segActive = false;
 static DWORD g_segTotal = 0, g_segSent = 0;
@@ -137,6 +150,15 @@ static void put_le16(BYTE *p, int off, WORD v) { p[off] = (BYTE)v; p[off+1] = (B
 static void put_le32(BYTE *p, int off, DWORD v)
 {
     p[off] = (BYTE)v; p[off+1] = (BYTE)(v >> 8); p[off+2] = (BYTE)(v >> 16); p[off+3] = (BYTE)(v >> 24);
+}
+
+// COB-ID из списка g_cfg.pdoCob — для него GetPDOLastData отдаёт данные
+static bool HasPdoData(WORD cob)
+{
+    int i;
+    for (i = 0; i < 8 && g_cfg.pdoCob[i]; i++)
+        if (g_cfg.pdoCob[i] == cob) return true;
+    return false;
 }
 
 // сегмент 0x10: [10][node][x]['A'|0][ih][il][sub][LE32 total][chunk...]
@@ -264,7 +286,7 @@ static void RespondData(BYTE cls, const BYTE *p, WORD n)
     case 0x38: {                                                   // GetPDOLastData
         WORD cob = (WORD)(p[1] | (p[2] << 8));
         q[0]=0x38; q[1]=p[1]; q[2]=p[2]; q[3]=0x00;
-        if (cob == 0x185) {
+        if (cob == 0x185 || HasPdoData(cob)) {
             q[4]=0x01;
             for (i = 0; i < 6; i++) q[5+i] = (BYTE)(0xA1 + i);
             SendDataV(q, 11);
@@ -301,6 +323,19 @@ static void MockOnFrame(const BYTE *p, WORD n)
     DevLogRx(p, n);
 
     if (cls == 0x60) {                                   // отмена запроса
+        if (n > 1) {
+            if (g_holdPending && p[1] == (BYTE)g_cfg.holdCls) {
+                g_holdPending = 0;                       // запрос и его отмена ушли: вызывающий
+                g_cfg.heldActive = 1;                    // поток заблокирован в ожидании внутри DLL
+            }
+            if (g_releasePending && p[1] == (BYTE)g_cfg.releaseCls) {
+                int held = g_cfg.holdCls;                // триггер и его отмена ушли — отпускаем
+                g_releasePending = 0;
+                g_cfg.holdCls = g_cfg.releaseCls = -1;   // замороженный запрос (одноразово)
+                g_cfg.heldActive = 0;
+                RespondData((BYTE)held, g_lastReq[held], g_lastReqLen[held]);
+            }
+        }
         if (g_followup[p[1]]) {                          // после '(' — дослать данные
             g_followup[p[1]] = false;
             RespondData(p[1], g_lastReq[p[1]], g_lastReqLen[p[1]]);
@@ -323,6 +358,10 @@ static void MockOnFrame(const BYTE *p, WORD n)
     if ((int)cls == g_cfg.triggerCls && !g_events.empty()) FlushEvents();
 
     if (g_cfg.silent[cls]) return;
+    if ((int)cls == g_cfg.holdCls) {                     // заморожен до кадра releaseCls
+        g_holdPending = 1;
+        return;
+    }
     if (g_cfg.processing[cls]) {                         // '(' и дослать данные после cancel
         g_cfg.processing[cls] = false;
         g_followup[cls] = true;
@@ -336,6 +375,10 @@ static void MockOnFrame(const BYTE *p, WORD n)
     }
 
     RespondData(cls, p, n);
+
+    // триггер ответен; замороженный запрос будет отпущен по кадру отмены триггера —
+    // так следующий кадр ждущего потока всегда позже кадров потока-триггера
+    if ((int)cls == g_cfg.releaseCls && g_cfg.heldActive) g_releasePending = 1;
 }
 
 // потоковый разбор входных байтов
@@ -401,6 +444,11 @@ void DeviceInit()
     memset(g_cfg.processing, 0, sizeof(g_cfg.processing));
     g_cfg.addNodeProcessing = false;
     g_cfg.triggerCls = -1;
+    g_cfg.SetPdoData(0x185);                            // данные только у 0x185 (как раньше)
+    g_cfg.holdCls = g_cfg.releaseCls = -1;
+    g_cfg.heldActive = 0;
+    g_holdPending = 0;
+    g_releasePending = 0;
     g_segActive = false;
 }
 

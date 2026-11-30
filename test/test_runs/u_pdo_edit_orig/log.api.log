@@ -1,0 +1,33 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM.dll
+== scenario: u_pdo_edit
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7) -> 0
+InstallPDO(7,0x205,rpdo,no=2) -> 0
+new rpdo: GetPDOMapInfo(0x205) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+DynamicPDO(7,0x205,rpdo,e1) -> 0
+DynamicPDO(7,0x205,rpdo,e2) -> 0
+DynamicPDO(7,0x205,rpdo,e3) -> 0
+DynamicPDO(7,0x205,rpdo,e4) -> 0
+DynamicPDO(7,0x205,rpdo,e5) -> 0
+DynamicPDO(7,0x205,rpdo,e6) -> 0
+DynamicPDO(7,0x205,rpdo,e7) -> 0
+DynamicPDO(7,0x205,rpdo,e8) -> 0
+8 entries: GetPDOMapInfo(0x205) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+DynamicPDO(7,0x205,rpdo,e2 modify) -> 0
+RemovePDO(7,0x205,entry=3) -> 0
+after modify/del: GetPDOMapInfo(0x205) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+PDOTxType(0x205,255) -> 0
+ChangePDOID(0x205->0x215) -> 0
+PDOWrite(0x215,off=0,8B) -> 0
+RemovePDO(7,0x215,entry=0) -> 0
+InstallPDO(7,0x185,tpdo,no=1) -> 0
+new tpdo: GetPDOMapInfo(0x185) -> 0 no=1 RxTx=0 TxType=254 EventTimer=50 EntryCnt=2 map=[01 01 00 60 01 02 00 60]
+DynamicPDO(7,0x185,tpdo,e1) -> 0
+PDOTxType(0x185,254) -> 0
+PDOEventTimer(0x185,100) -> 0
+PDORemote(0x185) -> 0 DLen=6 data=[a1 a2 a3 a4 a5 a6]
+Auto 185: GetPDOLastData -> 0 isNew=1 DLen=6 data=[a1 a2 a3 a4 a5 a6]
+Auto 185: GetPDOLastData again -> 0 isNew=1 DLen=6
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done

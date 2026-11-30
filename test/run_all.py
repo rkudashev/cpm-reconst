@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Матрица дифференциальных прогонов: 14 сценариев x {оригинал, реконструкция}.
+"""Матрица дифференциальных прогонов: сценарии x {оригинал, реконструкция}.
 
 Каждый прогон — отдельный процесс testharness.exe со своим рабочим каталогом
 (изолированные .seg-файлы, EDS). Логи сравниваются compare.py.
@@ -23,6 +23,10 @@ SCENARIOS = [
     "init", "sdo_rw", "sdo_processing", "sdo_timeout", "seg_read",
     "pdo_fast", "pdo_info", "node_mgmt", "pdo_config", "sync_misc",
     "events", "slave_resp", "eds", "err_paths",
+    # сценарии из фирменной утилиты CPMUtility.exe (docs/utility_scenarios.md)
+    "u_connect", "u_scan", "u_addnode", "u_slave_test", "u_nmt",
+    "u_sync_emcy", "u_pdo_edit", "u_isr_queue", "u_eds", "u_sdo_tab",
+    "u_device_io", "u_pm_meter", "u_pm_thread",
 ]
 
 COMPARE = os.path.join(HERE, "compare.py")
@@ -53,7 +57,7 @@ def run_one(tag, dll, scen):
     d = os.path.join(RUNS, "%s_%s" % (scen, tag))
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d, exist_ok=True)
-    if scen == "eds" and os.path.isdir(EDS_DIR):    # EDS-файлы — в рабочий каталог
+    if "eds" in scen and os.path.isdir(EDS_DIR):     # EDS-файлы — в рабочий каталог
         for fn in os.listdir(EDS_DIR):
             shutil.copy2(os.path.join(EDS_DIR, fn), os.path.join(d, fn))
     t0 = time.time()

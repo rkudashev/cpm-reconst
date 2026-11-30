@@ -1,0 +1,13 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_scan
+InitMaster(1, node=0, baud=3, block=1) -> 0
+ScanNode(0,0,block=0) -> 41
+ScanNode poll -> 0 list=[10 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+GetNodeList -> 0 list=[10 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00]
+Scan_List=[ Node:004 Node:009 ] AddNode_List=[ Node:004 Node:009 ]
+ScanNode(0,0,block=0) silent -> 41
+ScanNode poll silent -> 40
+ScanNode poll silent -> 35
+"Node Scan Error = 35"
+ShutdownMaster(1) -> 0
+== done

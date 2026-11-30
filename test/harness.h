@@ -201,6 +201,10 @@ struct MockCfg
     bool addNodeProcessing;     // AddNode -> только '(' (pre-check ветка [№8])
     int  triggerCls;            // перед ответом этого класса сбросить очередь событий
     int  remainingEvents;       // сколько событий ещё не сброшено
+    WORD pdoCob[8];             // COB-ID с данными в GetPDOLastData (0x38); 0 — конец списка
+    int  holdCls;               // класс: запрос «замораживается» без ответа до кадра releaseCls
+    int  releaseCls;            // класс-триггер: ответ на него, затем — замороженный ответ
+    volatile int heldActive;    // запрос holdCls + его отмена отправлены: вызывающий ждёт внутри DLL
 
     void Reset()
     {
@@ -209,7 +213,26 @@ struct MockCfg
         addNodeProcessing = false;
         triggerCls = -1;
         remainingEvents = 0;
+        SetPdoData(0x185);
+        holdCls = releaseCls = -1;
+        heldActive = 0;
     }
+
+    // список COB-ID, для которых GetPDOLastData отдаёт «новые» данные
+    void SetPdoData(WORD c0 = 0, WORD c1 = 0, WORD c2 = 0, WORD c3 = 0,
+                    WORD c4 = 0, WORD c5 = 0, WORD c6 = 0, WORD c7 = 0)
+    {
+        pdoCob[0] = c0; pdoCob[1] = c1; pdoCob[2] = c2; pdoCob[3] = c3;
+        pdoCob[4] = c4; pdoCob[5] = c5; pdoCob[6] = c6; pdoCob[7] = c7;
+    }
+
+    // Многопоточный сценарий: запрос класса hold остаётся без ответа, пока не
+    // придёт кадр класса release (DLL шлёт отмена сразу же за командой): мок
+    // отвечает на release как обычно, а по кадру его отмены отпускает
+    // замороженный ответ. Пока запрос hold ждёт, heldActive == 1 — по этому
+    // флагу второй поток понимает, что первый заблокирован внутри DLL.
+    // Оба класса должны иметь кадр отмены (1..0x2A, 0x30..0x39, 0x40..0x48).
+    void Hold(int hold, int release) { holdCls = hold; releaseCls = release; }
 };
 
 extern MockCfg   g_cfg;
@@ -218,7 +241,7 @@ extern Api       g_api;
 // Лог вызовов API (api.log). Однострочный, детерминированный формат.
 void ApiLog(const char *fmt, ...);
 // Строка hex-дампа "0a 1b ...", пишется в api.log через ApiLog("%s", ...)
-char *HexStr(const BYTE *p, int n);           // статический буфер — не реентерабельно
+char *HexStr(const BYTE *p, int n);           // буфер потоковый; в одном потоке — не реентерабельно
 
 void DummyISR(void);                          // заглушка для Install*ISR
 void TestQueueEvent(const BYTE *p, int n);    // событие в очередь мока (к триггеру)

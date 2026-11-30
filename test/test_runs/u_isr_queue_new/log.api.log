@@ -1,0 +1,16 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_isr_queue
+InitMaster(1, node=0, baud=3, block=1) -> 0
+InstallNMTErrISR -> 0
+InstallEMCYISR -> 0
+GetNodeList(trigger) -> 0
+PollingNMTEvent: 2 событие(я)
+  node=3 mode=2 -> Heartbeat Fail
+  node=4 mode=1 -> Node Guarding Fail
+PollingEMCYEvent: 2 событие(я)
+  node=7 EMCY: 11 22 33 44 55 66 77 88
+  node=9 EMCY: 01 02 03 04 05 06 07 08
+GetNMTError(empty) -> 15
+GetEMCYData(empty) -> 15
+ShutdownMaster(1) -> 0
+== done

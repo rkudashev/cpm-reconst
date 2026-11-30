@@ -1,0 +1,31 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_sync_emcy
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7) -> 0
+ChangeSYNCID(7,0x80) -> 0
+GetSYNCID(7) -> 0 cob=0x0080
+до SendSYNCMsg: GetCyclicSYNCInfo -> 0
+  [0] Cob ID = 0080 , Timer = 100 , Times = 5
+  [1] Cob ID = 0081 , Timer = 200 , Times = 0  Continuous
+  [2] Cob ID = 0000 , Timer = 0 , Times = 0
+  [3] Cob ID = 0000 , Timer = 0 , Times = 0
+  [4] Cob ID = 0000 , Timer = 0 , Times = 0
+SendSYNCMsg(0x80,timer=1000,times=0) -> 0
+после SendSYNCMsg: GetCyclicSYNCInfo -> 0
+  [0] Cob ID = 0080 , Timer = 100 , Times = 5
+  [1] Cob ID = 0081 , Timer = 200 , Times = 0  Continuous
+  [2] Cob ID = 0000 , Timer = 0 , Times = 0
+  [3] Cob ID = 0000 , Timer = 0 , Times = 0
+  [4] Cob ID = 0000 , Timer = 0 , Times = 0
+SendSYNCMsg(0x81,timer=500,times=3) -> 0
+после SendSYNCMsg(0x81): GetCyclicSYNCInfo -> 0
+  [0] Cob ID = 0080 , Timer = 100 , Times = 5
+  [1] Cob ID = 0081 , Timer = 200 , Times = 0  Continuous
+  [2] Cob ID = 0000 , Timer = 0 , Times = 0
+  [3] Cob ID = 0000 , Timer = 0 , Times = 0
+  [4] Cob ID = 0000 , Timer = 0 , Times = 0
+ChangeEMCYID(7,0x87) -> 0
+GetEMCYID(7) -> 0 cob=0x0091
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done

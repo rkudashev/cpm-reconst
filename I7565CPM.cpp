@@ -38,6 +38,8 @@
 //
 //  Полная документация протокола: docs/protocol.md
 //  Карта соответствия функций с оригиналом (FUN_18xxxxxx ↔ наши): docs/map.md
+//  Как DLL использует фирменная утилита CPMUtility.exe (сценарии, тесты u_*):
+//  docs/utility_scenarios.md
 //
 //  Особенности/баги оригинала сохранены намеренно и помечены тегом
 //  [BUG-original №N] — расшифровка в docs/protocol.md, §8.
@@ -2754,6 +2756,10 @@ WORD CALLBACK I7565CPM_ResponseMasterPDO(BYTE ComPort, WORD CobId, BYTE Len, BYT
 // настраивает узел: AddNode -> [1005] SYNC -> [1014] EMCY -> RPDO 0x1400+i
 // -> TPDO 0x1800+i. Код в g_syncStatus: 0=ok, 0x28=выполняется,
 // 0x32=файл не прочитан, 0x33=нет секции [1000].
+// BlockMode=0 — как остальные неблокирующие вызовы: запуск потока ->
+// CPM_Processing (41), пока выполняется -> CPM_Wait (40), затем итог
+// из g_syncStatus (0 либо код ошибки). Утилита CPMUtility опрашивает
+// именно эти коды (40/41 -> повтор по таймеру), см. docs/utility_scenarios.md.
 WORD CALLBACK I7565CPM_EDS_Load(BYTE ComPort, BYTE Node, char *FilePath,
                                 WORD DelayTime, WORD ResTimeout, BYTE BlockMode)
 {
@@ -2790,7 +2796,7 @@ WORD CALLBACK I7565CPM_EDS_Load(BYTE ComPort, BYTE Node, char *FilePath,
             g_syncStatus[slot] = DEV_PROCESSING;
             g_syncThread[slot] = CreateThread(NULL, 0, EdsThreadProc,
                                               &g_port[ComPort], 0, NULL);
-            return CPM_NoError;
+            return CPM_Processing;                // [asm 0xba77] mov eax,0x29 — запущено
         }
     } else {
         WORD saved = g_syncStatus[slot];

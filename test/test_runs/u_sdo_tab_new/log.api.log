@@ -1,0 +1,12 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_sdo_tab
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7) -> 0
+Read 1000-00 -> 0 OK: [11 22 33 44]
+Read 2000-01 -> 25 Abort: [00 00 09 06]
+Write 1000-00: 00 00 00 00 -> 0 OK: RDLen=0 []
+Write 1017-00: 64 -> 0 OK: RDLen=0 []
+Write 1010-01: 8B -> 0 OK: RDLen=0 []
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done

@@ -1,0 +1,22 @@
+== dll: C:\Users\user\Desktop\Workspace\CAN\TryReverse\vc 64-bit lib\I7565CPM_reconstructed\I7565CPM_rebuilt.dll
+== scenario: u_nmt
+InitMaster(1, node=0, baud=3, block=1) -> 0
+AddNode(7) -> 0
+NMTChangeState(7,128=Pre-operational) -> 0
+NMTChangeState(7,1=Operational) -> 0
+NMTChangeState(7,2=Node Stop) -> 0
+NMTChangeState(7,129=Reset Node) -> 0
+NMTGetState(7) -> 0 state=5
+NMTChangeState(7,130=Reset Communication) -> 0
+NMTGetState(7) -> 0 state=5
+NMTGuarding(7,100,3) -> 0
+NMTGuarding(7,0,0) -> 0
+NMTGuarding(7,100,0) -> 0
+NMTGuarding(7,0,3) -> 0
+NMTHeartbeat(7,200,500) -> 0
+NMTHeartbeat(7,0,0) -> 0
+NMTHeartbeat(7,500,0) -> 0
+NMTChangeState(99,op) -> 0
+RemoveNode(7) -> 0
+ShutdownMaster(1) -> 0
+== done
