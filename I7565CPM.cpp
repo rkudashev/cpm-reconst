@@ -151,13 +151,20 @@ typedef struct { BYTE slot; WORD cobid; }                      QRPDO; // 3
 typedef struct { BYTE slot; WORD cobid; BYTE len; BYTE d[8]; } QXPDO; // 12
 #pragma pack(pop)
 
-static QBOOT g_qBoot[256];  static BYTE g_bootTail /*0x180530572*/, g_bootHead /*...573*/;
-static QEMCY g_qEmcy[256];  static BYTE g_emcyTail /*0x180530574*/, g_emcyHead /*...575*/;
-static QNMT  g_qNmt[256];   static BYTE g_nmtTail  /*0x180530576*/, g_nmtHead  /*...577*/;
-static QRSDO g_qRsdo[256];  static BYTE g_rsdoTail /*0x1805314A0*/, g_rsdoHead /*...A1*/;
-static QWSDO g_qWsdo[256];  static BYTE g_wsdoTail /*0x1805314A2*/, g_wsdoHead /*...A3*/;
-static QRPDO g_qRpdo[256];  static BYTE g_rpdoTail /*0x1805314A4*/, g_rpdoHead /*...A5*/;
-static QXPDO g_qXpdo[256];  static BYTE g_xpdoTail /*0x1805314A6*/, g_xpdoHead /*...A7*/;
+// [оригинал] массивы+BYTE-индексы по адресам:
+// boot: массив+0x180530572(tail)/...573(head), emcy: ...574/575, nmt: ...576/577,
+// rsdo: 0x1805314A0/A1, wsdo: A2/A3, rpdo: A4/A5, xpdo: A6/A7.
+// Queue<> воспроизводит их семантику (головка=head, хвост=tail, вытеснение
+// старейшего при переполнении) — см. Queue.hpp.
+#include "Queue.hpp"
+
+static Queue<QBOOT, 256> g_qBoot;
+static Queue<QEMCY, 256> g_qEmcy;
+static Queue<QNMT,  256> g_qNmt;
+static Queue<QRSDO, 256> g_qRsdo;
+static Queue<QWSDO, 256> g_qWsdo;
+static Queue<QRPDO, 256> g_qRpdo;
+static Queue<QXPDO, 256> g_qXpdo;
 
 // Параметры EDS-конфигурации (по слоту) @0x1800121B0, шаг 0x106
 typedef struct {
@@ -639,54 +646,46 @@ static void FireEvent(BYTE slot, BYTE mask, const BYTE *p)
 {
     WORD off = 4;                                 // [оригинал] поля после p[3]=маска
     if (mask & EVTM_BOOTUP) {
-        g_qBoot[g_bootHead].slot = slot;
-        g_qBoot[g_bootHead].node = p[off];
+        QBOOT e; e.slot = slot; e.node = p[off];
         off += 1;
-        g_bootHead++;
-        if (g_bootHead == g_bootTail) g_bootTail++;
+        g_qBoot.push(e);
     }
     if (mask & EVTM_EMCY) {                       // 9 байт как есть (квирк геттера)
-        g_qEmcy[g_emcyHead].slot = slot;
-        memcpy(g_qEmcy[g_emcyHead].b, p + off, 9);
+        QEMCY e; e.slot = slot;
+        memcpy(e.b, p + off, 9);
         off += 9;
-        g_emcyHead++;
-        if (g_emcyHead == g_emcyTail) g_emcyTail++;
+        g_qEmcy.push(e);
     }
     if (mask & EVTM_NMTERR) {
-        g_qNmt[g_nmtHead].slot = slot;
-        memcpy(&g_qNmt[g_nmtHead].node, p + off, 2);
+        QNMT e; e.slot = slot;
+        memcpy(&e.node, p + off, 2);
         off += 2;
-        g_nmtHead++;
-        if (g_nmtHead == g_nmtTail) g_nmtTail++;
+        g_qNmt.push(e);
     }
     if (mask & EVTM_READSDO) {
-        g_qRsdo[g_rsdoHead].slot = slot;
-        memcpy(&g_qRsdo[g_rsdoHead].pad, p + off, 4);
+        QRSDO e; e.slot = slot;
+        memcpy(&e.pad, p + off, 4);
         off += 4;
-        g_rsdoHead++;
-        if (g_rsdoHead == g_rsdoTail) g_rsdoTail++;
+        g_qRsdo.push(e);
     }
     if (mask & EVTM_WRITESDO) {
-        g_qWsdo[g_wsdoHead].slot = slot;
-        memcpy(&g_qWsdo[g_wsdoHead].len, p + off, p[off] + 1);
+        QWSDO e; e.slot = slot;
+        memcpy(&e.len, p + off, p[off] + 1);
         off = (WORD)(off + p[off] + 1);
-        g_wsdoHead++;
-        if (g_wsdoHead == g_wsdoTail) g_wsdoTail++;
+        g_qWsdo.push(e);
     }
     if (mask & EVTM_REMOTEPDO) {
-        g_qRpdo[g_rpdoHead].slot = slot;
-        memcpy(&g_qRpdo[g_rpdoHead].cobid, p + off, 2);
+        QRPDO e; e.slot = slot;
+        memcpy(&e.cobid, p + off, 2);
         off += 2;
-        g_rpdoHead++;
-        if (g_rpdoHead == g_rpdoTail) g_rpdoTail++;
+        g_qRpdo.push(e);
     }
     if (mask & EVTM_RXPDO) {
-        g_qXpdo[g_xpdoHead].slot = slot;
-        memcpy(&g_qXpdo[g_xpdoHead].cobid, p + off, 2);
-        g_qXpdo[g_xpdoHead].len = p[off + 2];
-        memcpy(g_qXpdo[g_xpdoHead].d, p + off + 3, p[off + 2]);
-        g_xpdoHead++;
-        if (g_xpdoHead == g_xpdoTail) g_xpdoTail++;
+        QXPDO e; e.slot = slot;
+        memcpy(&e.cobid, p + off, 2);
+        e.len = p[off + 2];
+        memcpy(e.d, p + off + 3, p[off + 2]);
+        g_qXpdo.push(e);
     }
 }
 
@@ -848,9 +847,10 @@ static void OnFrame(BYTE port, WORD flen, const BYTE *p)
 
 // --- RX-поток (оригинал FUN_1800035A0, создаётся FUN_180003940) ---
 
-static void FireIsr(BYTE slot, int group, BYTE head, BYTE tail)
+template <typename T>
+static void FireIsr(BYTE slot, int group, const Queue<T, 256> &q)
 {
-    if (head != tail && g_isr[group][slot] != NULL)
+    if (!q.isEmpty() && g_isr[group][slot] != NULL)
         g_isr[group][slot]();
 }
 
@@ -926,13 +926,13 @@ static DWORD WINAPI RxThreadProc(LPVOID param)
 
         if (tick5 == 0) {
             // диспетчеризация ISR по непустым очередям (порядок оригинала)
-            FireIsr(slot, ISR_BOOTUP,    g_bootHead, g_bootTail);
-            FireIsr(slot, ISR_EMCY,      g_emcyHead, g_emcyTail);
-            FireIsr(slot, ISR_NMTERR,    g_nmtHead,  g_nmtTail);
-            FireIsr(slot, ISR_READSDO,   g_rsdoHead, g_rsdoTail);
-            FireIsr(slot, ISR_WRITESDO,  g_wsdoHead, g_wsdoTail);
-            FireIsr(slot, ISR_REMOTEPDO, g_rpdoHead, g_rpdoTail);
-            FireIsr(slot, ISR_RXPDO,     g_xpdoHead, g_xpdoTail);
+            FireIsr(slot, ISR_BOOTUP,    g_qBoot);
+            FireIsr(slot, ISR_EMCY,      g_qEmcy);
+            FireIsr(slot, ISR_NMTERR,    g_qNmt);
+            FireIsr(slot, ISR_READSDO,   g_qRsdo);
+            FireIsr(slot, ISR_WRITESDO,  g_qWsdo);
+            FireIsr(slot, ISR_REMOTEPDO, g_qRpdo);
+            FireIsr(slot, ISR_RXPDO,     g_qXpdo);
             SendKeepAlive(port);
         }
         if (++tick5 == 5) tick5 = 0;
@@ -1258,12 +1258,12 @@ WORD CALLBACK I7565CPM_ShutdownMaster(BYTE ComPort)
         g_evt[slot * 3 + s].data = 0;
     }
     // [protocol.md §8 п.3] очереди общие — сбрасываются целиком, кроме счётчиков BootUp
-    g_emcyTail = g_emcyHead = 0;
-    g_nmtTail = g_nmtHead = 0;
-    g_rsdoTail = g_rsdoHead = 0;
-    g_wsdoTail = g_wsdoHead = 0;
-    g_rpdoTail = g_rpdoHead = 0;
-    g_xpdoTail = g_xpdoHead = 0;
+    g_qEmcy.clear();
+    g_qNmt.clear();
+    g_qRsdo.clear();
+    g_qWsdo.clear();
+    g_qRpdo.clear();
+    g_qXpdo.clear();
 
     CloseCom(ComPort);
     return CPM_NoError;
@@ -2692,11 +2692,10 @@ static WORD PopEventPort(BYTE storedSlot, BYTE *ComPort)
 
 WORD CALLBACK I7565CPM_GetBootUpNodeAfterAdd(BYTE *ComPort, BYTE *Node)
 {
-    if (g_bootTail != g_bootHead) {
-        BYTE slot = g_qBoot[g_bootTail].slot;
-        *Node = g_qBoot[g_bootTail].node;
-        g_bootTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qBoot.isEmpty()) {
+        QBOOT e = g_qBoot.pop();
+        *Node = e.node;
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
@@ -2706,36 +2705,33 @@ WORD CALLBACK I7565CPM_GetEMCYData(BYTE *ComPort, BYTE *Node, BYTE *Data)
     // [особенность оригинала] FireEvent копирует 9 байт кадра «как есть»,
     // а геттер трактует b[0] как узел и b[1..8] как данные — реальный
     // порядок полей в кадре: [узел][8 байт EMCY].
-    if (g_emcyTail != g_emcyHead) {
-        BYTE slot = g_qEmcy[g_emcyTail].slot;
-        *Node = g_qEmcy[g_emcyTail].b[0];
-        memcpy(Data, &g_qEmcy[g_emcyTail].b[1], 8);
-        g_emcyTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qEmcy.isEmpty()) {
+        QEMCY e = g_qEmcy.pop();
+        *Node = e.b[0];
+        memcpy(Data, &e.b[1], 8);
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
 
 WORD CALLBACK I7565CPM_GetNMTError(BYTE *ComPort, BYTE *Node, BYTE *NMTErrMode)
 {
-    if (g_nmtTail != g_nmtHead) {
-        BYTE slot = g_qNmt[g_nmtTail].slot;
-        *Node = g_qNmt[g_nmtTail].node;
-        *NMTErrMode = g_qNmt[g_nmtTail].mode;
-        g_nmtTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qNmt.isEmpty()) {
+        QNMT e = g_qNmt.pop();
+        *Node = e.node;
+        *NMTErrMode = e.mode;
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
 
 WORD CALLBACK I7565CPM_GetMasterReadSDOEvent(BYTE *ComPort, WORD *Index, BYTE *SubIndex)
 {
-    if (g_rsdoTail != g_rsdoHead) {
-        BYTE slot = g_qRsdo[g_rsdoTail].slot;
-        *Index = g_qRsdo[g_rsdoTail].index;
-        *SubIndex = g_qRsdo[g_rsdoTail].sub;
-        g_rsdoTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qRsdo.isEmpty()) {
+        QRSDO e = g_qRsdo.pop();
+        *Index = e.index;
+        *SubIndex = e.sub;
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
@@ -2745,27 +2741,23 @@ WORD CALLBACK I7565CPM_GetMasterWriteSDOEvent(BYTE *ComPort, WORD *Index, BYTE *
 {
     // [особенность оригинала] геттер читает индекс/сабиндекс со смещения 1:
     // d[0] пропускается, idx = d[1..2], sub = d[3], данные = d[4..]
-    if (g_wsdoTail != g_wsdoHead) {
-        BYTE slot = g_qWsdo[g_wsdoTail].slot;
-        BYTE L = g_qWsdo[g_wsdoTail].len;
-        BYTE *d = g_qWsdo[g_wsdoTail].d;
-        *WLen = (BYTE)(L - 4);
-        *Index = get_le16(d, 1);
-        *SubIndex = d[3];
-        memcpy(WData, d + 4, *WLen);
-        g_wsdoTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qWsdo.isEmpty()) {
+        QWSDO e = g_qWsdo.pop();
+        *WLen = (BYTE)(e.len - 4);
+        *Index = get_le16(e.d, 1);
+        *SubIndex = e.d[3];
+        memcpy(WData, e.d + 4, *WLen);
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
 
 WORD CALLBACK I7565CPM_GetMasterRemotePDOEvent(BYTE *ComPort, WORD *CobId)
 {
-    if (g_rpdoTail != g_rpdoHead) {
-        BYTE slot = g_qRpdo[g_rpdoTail].slot;
-        *CobId = g_qRpdo[g_rpdoTail].cobid;
-        g_rpdoTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qRpdo.isEmpty()) {
+        QRPDO e = g_qRpdo.pop();
+        *CobId = e.cobid;
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
@@ -2773,13 +2765,12 @@ WORD CALLBACK I7565CPM_GetMasterRemotePDOEvent(BYTE *ComPort, WORD *CobId)
 WORD CALLBACK I7565CPM_GetMasterRxPDOEvent(BYTE *ComPort, WORD *CobId,
                                            BYTE *WLen, BYTE *WData)
 {
-    if (g_xpdoTail != g_xpdoHead) {
-        BYTE slot = g_qXpdo[g_xpdoTail].slot;
-        *CobId = g_qXpdo[g_xpdoTail].cobid;
-        *WLen = g_qXpdo[g_xpdoTail].len;
-        memcpy(WData, g_qXpdo[g_xpdoTail].d, *WLen);
-        g_xpdoTail++;
-        return PopEventPort(slot, ComPort);
+    if (!g_qXpdo.isEmpty()) {
+        QXPDO e = g_qXpdo.pop();
+        *CobId = e.cobid;
+        *WLen = e.len;
+        memcpy(WData, e.d, *WLen);
+        return PopEventPort(e.slot, ComPort);
     }
     return CPM_DataEmpty;
 }
