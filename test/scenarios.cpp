@@ -550,7 +550,6 @@ static void sc_events()
 static void sc_slave_resp()
 {
     WORD r, idx, cob;
-    BYTE port, sub, len, data[16];
     BYTE resp[4] = {1, 2, 3, 4};
     BYTE pdata[4] = {0xA1, 0xA2, 0xA3, 0xA4};
 
@@ -1657,6 +1656,83 @@ static void sc_u_pm_thread()
 }
 
 //---------------------------------------------------------------------------//
+// C1. ctx2: smoke-тест изоляции двух контекстов (осмыслен только для
+// ctx-API реконструкции; на оригинальной DLL — строка «skipped»)
+//---------------------------------------------------------------------------//
+HMODULE HarnessModule(void);              // реализация в ctx_adapter.h (harness.cpp)
+bool CtxModeActive(void);
+
+static void sc_ctx2()
+{
+    typedef WORD (CALLBACK *F_CreateCtx)(void **);
+    typedef WORD (CALLBACK *F_DestroyCtx)(void *);
+    typedef WORD (CALLBACK *F_InitMaster)(void *, BYTE, BYTE, BYTE, BYTE);
+    typedef WORD (CALLBACK *F_GetMasterMode)(void *, BYTE, BYTE *, BYTE);
+    typedef WORD (CALLBACK *F_GetFirmwareVersion)(void *, BYTE, WORD *, BYTE);
+
+    HMODULE h;
+    F_CreateCtx create;
+    F_DestroyCtx destroy;
+    F_InitMaster initMaster;
+    F_GetMasterMode getMode;
+    F_GetFirmwareVersion getVer;
+    void *b = NULL;
+    BYTE mode;
+    WORD r, ver;
+
+    if (!CtxModeActive() || (h = HarnessModule()) == NULL) {
+        ApiLog("ctx2: skipped (оригинальная DLL — ctx-API нет)");
+        return;
+    }
+    #define GFN(name) (F_##name)(void *)GetProcAddress(h, "I7565CPM_" #name)
+    create      = (F_CreateCtx)(void *)GetProcAddress(h, "I7565CPM_CreateContext");
+    destroy     = (F_DestroyCtx)(void *)GetProcAddress(h, "I7565CPM_DestroyContext");
+    initMaster  = GFN(InitMaster);
+    getMode     = GFN(GetMasterMode);
+    getVer      = GFN(GetFirmwareVersion);
+    #undef GFN
+
+    r = create(&b);
+    ApiLog("ctx2: CreateContext(B) -> %d distinct=%d", r, b != NULL);
+
+    // Фаза 1: A полностью рабочая сессия на порту 1
+    r = g_api.InitMaster(PORT, 0, 3, 1);              // контекст A (адаптера), порт 1
+    ApiLog("ctx2: A InitMaster(1, node=0) -> %d", r);
+    ver = 0;
+    r = g_api.GetFirmwareVersion(PORT, &ver, 1);
+    ApiLog("ctx2: A GetFirmwareVersion -> %d ver=0x%04X", r, ver);
+
+    // Фаза 2: B без привязки — guards работают на чужой контекст.
+    // [мок] параллельные сессии недетерминированы (одно устройство на все
+    // порты), поэтому B проверяется только на DLL-стороне, без InitMaster.
+    mode = 0xAA;
+    r = getMode(b, 2, &mode, 1);
+    ApiLog("ctx2: B GetMasterMode(2) unbound -> %d (7 = порт не привязан)", r);
+    r = getMode(b, 1, &mode, 1);
+    ApiLog("ctx2: B GetMasterMode(1) чужой порт -> %d (7)", r);
+
+    // Фаза 3: уничтожение B не задевает A
+    r = destroy(b);
+    ApiLog("ctx2: DestroyContext(B) -> %d", r);
+    ver = 0;
+    r = g_api.GetFirmwareVersion(PORT, &ver, 1);
+    ApiLog("ctx2: A GetFirmwareVersion after B destroy -> %d ver=0x%04X", r, ver);
+
+    // Фаза 4: rebind — свежий контекст подхватывает порт 2 (после Shutdown A)
+    r = g_api.ShutdownMaster(PORT);
+    ApiLog("ctx2: A ShutdownMaster(1) -> %d", r);
+    r = create(&b);
+    ApiLog("ctx2: CreateContext(B2) -> %d", r);
+    r = initMaster(b, 2, 0, 3, 1);                    // полный цикл: handshake + мастер
+    ApiLog("ctx2: B2 InitMaster(2, node=0) -> %d", r);
+    ver = 0;
+    r = getVer(b, 2, &ver, 1);
+    ApiLog("ctx2: B2 GetFirmwareVersion -> %d ver=0x%04X", r, ver);
+    r = destroy(b);
+    ApiLog("ctx2: DestroyContext(B2) -> %d", r);
+}
+
+//---------------------------------------------------------------------------//
 // Реестр сценариев
 //---------------------------------------------------------------------------//
 const Scenario g_scenarios[] = {
@@ -1671,6 +1747,7 @@ const Scenario g_scenarios[] = {
     { "pdo_config",   sc_pdo_config },
     { "sync_misc",    sc_sync_misc },
     { "events",       sc_events },
+    { "ctx2",         sc_ctx2 },       // smoke изоляции контекстов (только ctx-API)
     { "slave_resp",   sc_slave_resp },
     { "eds",          sc_eds },
     { "err_paths",    sc_err_paths },

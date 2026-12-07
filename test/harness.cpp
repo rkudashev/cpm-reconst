@@ -15,6 +15,7 @@
 #include <string.h>
 #include <vector>
 #include "harness.h"
+#include "ctx_adapter.h"   // [рефакторинг] адаптер старых сигнатур к ctx-API
 
 //=========================================================================//
 // Логи
@@ -188,6 +189,7 @@ static void SendSegChunk(BYTE firstMarker)
 // ответы-данные по классам (payload p, длина n)
 static void RespondData(BYTE cls, const BYTE *p, WORD n)
 {
+    (void)n;                          // форма ответа фиксирована, длина запроса не важна
     BYTE q[520];
     int i, k;
     switch (cls) {
@@ -620,6 +622,12 @@ static void LoadRealApis()
 
 static bool LoadApiTable(HMODULE h)
 {
+    // [рефакторинг] если загружена реконструкция с ctx-API — заполняем g_api
+    // обёртками адаптера (старые сигнатуры сценариев -> CPM_CTX* первым
+    // аргументом). Для оригинальной DLL BindCtxApi вернёт false.
+    if (BindCtxApi(h))
+        return true;
+
     #define LOAD(f) \
         *(FARPROC *)&g_api.f = GetProcAddress(h, "I7565CPM_" #f); \
         if (!g_api.f) { printf("export not found: I7565CPM_%s\n", #f); return false; }

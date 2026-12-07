@@ -4,6 +4,8 @@
 #ifndef __I7565_CPM_HEADER__
 #define __I7565_CPM_HEADER__
 
+#include <stdint.h>   // uint8_t/uint16_t/uint32_t: заголовок больше не требует windows.h
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -13,6 +15,11 @@ extern "C" {
 #else
      #define I7565CPM_API extern "C" __declspec (dllimport)
 #endif
+
+// [рефакторинг] Контекст: один контекст = один открытый COM-порт со своим
+// полным состоянием мастера (таблицы PDO/SDO, очереди событий, ISR, потоки).
+// Создаётся I7565CPM_CreateContext, содержимое — внутреннее.
+typedef struct CPM_CTX CPM_CTX;
 
 
 // CANopen Master Error Code Define
@@ -79,7 +86,7 @@ extern "C" {
 // Description: Return I7565CPM.dll version
 // Parameter: void
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetVersion(void);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetVersion(void);
 
 ////////////////////////////////////////
 // Driver Version: 2.01
@@ -89,7 +96,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetVersion(void);
 // Parameter: ComPort: I-7565-CPM USB Com Port
 //			  FunTimeout: Max timeout ms of per function
 ////////////////////////////////////////
-I7565CPM_API void CALLBACK I7565CPM_SetFunctionTimeout(BYTE ComPort, DWORD FunTimeout);
+I7565CPM_API void CALLBACK I7565CPM_SetFunctionTimeout(CPM_CTX *Ctx, uint8_t ComPort, uint32_t FunTimeout);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -103,7 +110,7 @@ I7565CPM_API void CALLBACK I7565CPM_SetFunctionTimeout(BYTE ComPort, DWORD FunTi
 //			  BaudRate: 0 ~ 7 ==> 10 k ~ 1000 k bps
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_InitMaster(BYTE ComPort, BYTE Node, BYTE BaudRate, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t BaudRate, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -112,7 +119,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_InitMaster(BYTE ComPort, BYTE Node, BYTE Bau
 // Description: Let I-7565-CPM shutdown (reset)
 // Parameter: ComPort: I-7565-CPM USB Com Port
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ShutdownMaster(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ShutdownMaster(CPM_CTX *Ctx, uint8_t ComPort);
 
 ////////////////////////////////////////
 // Driver Version: 2.02
@@ -122,7 +129,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_ShutdownMaster(BYTE ComPort);
 // Parameter: ComPort: I-7565-CPM USB Com Port
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_MasterSendBootupMsg(BYTE ComPort, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_MasterSendBootupMsg(CPM_CTX *Ctx, uint8_t ComPort, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.01
@@ -132,7 +139,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_MasterSendBootupMsg(BYTE ComPort, BYTE Block
 // Parameter: ComPort: I-7565-CPM USB Com Port
 //            *bStatus: get CAN error status 
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetCANStatus(BYTE ComPort, BYTE *bStatus);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetCANStatus(CPM_CTX *Ctx, uint8_t ComPort, uint8_t *bStatus);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -144,7 +151,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetCANStatus(BYTE ComPort, BYTE *bStatus);
 //					If set the Master to listen mode, the Master will can't send any CANopen message
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SetMasterMode(BYTE ComPort, BYTE Mode, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SetMasterMode(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Mode, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -155,7 +162,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SetMasterMode(BYTE ComPort, BYTE Mode, BYTE 
 //		      *Mode: 0 is normal mode (default), 1 is listen mode
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetMasterMode(BYTE ComPort, BYTE *Mode, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetMasterMode(CPM_CTX *Ctx, uint8_t ComPort, uint8_t *Mode, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -166,7 +173,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetMasterMode(BYTE ComPort, BYTE *Mode, BYTE
 //			  *Fir_Ver: I-7565-CPM firmware version
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetFirmwareVersion(BYTE ComPort, WORD *Fir_Ver, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetFirmwareVersion(CPM_CTX *Ctx, uint8_t ComPort, uint16_t *Fir_Ver, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.01
@@ -179,7 +186,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetFirmwareVersion(BYTE ComPort, WORD *Fir_V
 //			  DelayTime: After send a CAN message will delay some time
 //			  ResTimeout: Set CAN message timeout
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_EDS_Load(BYTE ComPort, BYTE Node, char* FilePath, WORD DelayTime, WORD ResTimeout, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_EDS_Load(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, char* FilePath, uint16_t DelayTime, uint16_t ResTimeout, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -193,7 +200,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_EDS_Load(BYTE ComPort, BYTE Node, char* File
 //			  ResTimeout: Set CAN message timeout
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_AddNode(BYTE ComPort, BYTE Node, BYTE AddMode, WORD DelayTime, WORD ResTimeout, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_AddNode(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t AddMode, uint16_t DelayTime, uint16_t ResTimeout, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -204,7 +211,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_AddNode(BYTE ComPort, BYTE Node, BYTE AddMod
 //		      Node: Slave Node Id
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveNode(BYTE ComPort, BYTE Node, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveNode(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -215,7 +222,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveNode(BYTE ComPort, BYTE Node, BYTE Blo
 //		      Node: Slave Node
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveAndResetNode(BYTE ComPort, BYTE Node, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveAndResetNode(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.03
@@ -228,7 +235,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveAndResetNode(BYTE ComPort, BYTE Node, 
 //			  ResTimeout: Set CAN message timeout 
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_DelayAndResponseTimeout(BYTE ComPort, BYTE Node, WORD DelayTime, WORD ResTimeout, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_DelayAndResponseTimeout(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t DelayTime, uint16_t ResTimeout, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -239,10 +246,10 @@ I7565CPM_API WORD CALLBACK I7565CPM_DelayAndResponseTimeout(BYTE ComPort, BYTE N
 //		      S_Node: Start scan node id
 //			  E_Node: End scan node id
 //					  If S_Node > E_Node or E_Node = 0, will scan all node id (1~127)
-//			  *NodeList: 16 BYTE Array. Return Node Id List of the CANopen Bus. Each bit represents a slave node
+//			  *NodeList: 16 uint8_t Array. Return Node Id List of the CANopen Bus. Each bit represents a slave node
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ScanNode(BYTE ComPort, BYTE S_Node, BYTE E_Node, BYTE *NodeList, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ScanNode(CPM_CTX *Ctx, uint8_t ComPort, uint8_t S_Node, uint8_t E_Node, uint8_t *NodeList, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -250,10 +257,10 @@ I7565CPM_API WORD CALLBACK I7565CPM_ScanNode(BYTE ComPort, BYTE S_Node, BYTE E_N
 // Function: I7565CPM_GetNodeList
 // Description: Get Node Id List of the Master had added
 // Parameter: ComPort: I-7565-CPM USB Com Port
-//			  *NodeList: 16 BYTE Array. Return Node Id List of the Master had added. Each bit represents a slave node
+//			  *NodeList: 16 uint8_t Array. Return Node Id List of the Master had added. Each bit represents a slave node
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetNodeList(BYTE ComPort, BYTE *NodeList, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetNodeList(CPM_CTX *Ctx, uint8_t ComPort, uint8_t *NodeList, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -266,7 +273,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetNodeList(BYTE ComPort, BYTE *NodeList, BY
 //			        (1:Operation mode, 2:Stop mode, 128:Pre-operation mode, 129:Reset node, 130:Reset communication)
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_NMTChangeState(BYTE ComPort, BYTE Node, BYTE State, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_NMTChangeState(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t State, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -279,7 +286,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_NMTChangeState(BYTE ComPort, BYTE Node, BYTE
 //					 (4:Stop mode, 5:Operation mode, 127:Pre-operation mode)
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_NMTGetState(BYTE ComPort, BYTE Node, BYTE *State, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_NMTGetState(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t *State, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -297,7 +304,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_NMTGetState(BYTE ComPort, BYTE Node, BYTE *S
 // Note 1: It is not allowed for one slave to use both Guarding protocol and Heartbeat protocol at the same time. 
 // Node 2: In listen mode, the function will listen the Guarding message send from other Master to slave on the CANopen bus. 
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_NMTGuarding(BYTE ComPort, BYTE Node, WORD GuardTime, BYTE LiftTime, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_NMTGuarding(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t GuardTime, uint8_t LiftTime, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -314,7 +321,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_NMTGuarding(BYTE ComPort, BYTE Node, WORD Gu
 // Note: It is not allowed for one slave to use both Guarding protocol and Heartbeat protocol at the same time.
 // Node 2: In listen mode, the function will listen only and can't start Heartbeat protocol. So Heartbeat protocol must start from other Master. 
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_NMTHeartbeat(BYTE ComPort, BYTE Node, WORD ProduceTime, WORD ConsumeTime, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_NMTHeartbeat(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t ProduceTime, uint16_t ConsumeTime, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -329,7 +336,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_NMTHeartbeat(BYTE ComPort, BYTE Node, WORD P
 //			  *RData: Response Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SDOReadData(BYTE ComPort, BYTE Node, WORD Index, BYTE SubIndex, DWORD *RDLen, BYTE *RData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SDOReadData(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t *RDLen, uint8_t *RData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -346,7 +353,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SDOReadData(BYTE ComPort, BYTE Node, WORD In
 //			  RDLen: Return read data length
 //			  RData: Return data
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SDOReadFile(BYTE ComPort, BYTE Node, WORD Index, BYTE SubIndex, DWORD Start, DWORD Len, DWORD *RDLen, BYTE *RData);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SDOReadFile(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t Start, uint32_t Len, uint32_t *RDLen, uint8_t *RData);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -363,7 +370,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SDOReadFile(BYTE ComPort, BYTE Node, WORD In
 //			  *RData: Response Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SDOWriteData(BYTE ComPort, BYTE Node, WORD Index, BYTE SubIndex, DWORD TDLen, BYTE *TData, WORD *RDLen, BYTE *RData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t TDLen, uint8_t *TData, uint16_t *RDLen, uint8_t *RData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -377,7 +384,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SDOWriteData(BYTE ComPort, BYTE Node, WORD I
 //			  TData:  Abort Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SDOAbortTransmit(BYTE ComPort, BYTE Node, WORD Index, BYTE SubIndex, DWORD TData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SDOAbortTransmit(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t TData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -391,7 +398,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SDOAbortTransmit(BYTE ComPort, BYTE Node, WO
 //			  *Data: PDO Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDOWrite(BYTE ComPort, WORD Cobid, BYTE Offset, BYTE DLen, BYTE *Data, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDOWrite(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint8_t Offset, uint8_t DLen, uint8_t *Data, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.02
@@ -404,7 +411,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDOWrite(BYTE ComPort, WORD Cobid, BYTE Offs
 //			  DLen: Data Length
 //			  Data: PDO Data
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDOWrite_Fast(BYTE ComPort, WORD Cobid, BYTE Offset, BYTE DLen, BYTE *Data);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDOWrite_Fast(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint8_t Offset, uint8_t DLen, uint8_t *Data);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -417,7 +424,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDOWrite_Fast(BYTE ComPort, WORD Cobid, BYTE
 //			  *Data: Response PDO Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDORemote(BYTE ComPort, WORD Cobid, BYTE *DLen, BYTE *RData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDORemote(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint8_t *DLen, uint8_t *RData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.02
@@ -430,7 +437,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDORemote(BYTE ComPort, WORD Cobid, BYTE *DL
 //			  Data: PDO Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDORemote_Fast(BYTE ComPort, WORD Cobid);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDORemote_Fast(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid);
 
 ////////////////////////////////////////
 // Driver Version: 2.01
@@ -443,7 +450,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDORemote_Fast(BYTE ComPort, WORD Cobid);
 //			  PollingTime: Min. polling Time
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SetPDORemotePolling(BYTE ComPort, BYTE PDOCnt, WORD *Cobid, WORD PollingTime, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SetPDORemotePolling(CPM_CTX *Ctx, uint8_t ComPort, uint8_t PDOCnt, uint16_t *Cobid, uint16_t PollingTime, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -457,7 +464,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SetPDORemotePolling(BYTE ComPort, BYTE PDOCn
 //			  *Data: Get PDO Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetPDOLastData(BYTE ComPort, WORD Cobid, BYTE *IsNew, BYTE *DLen, BYTE *RData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetPDOLastData(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint8_t *IsNew, uint8_t *DLen, uint8_t *RData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.01
@@ -472,7 +479,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetPDOLastData(BYTE ComPort, WORD Cobid, BYT
 //			  Data: PDO Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetMultiPDOData(BYTE ComPort, BYTE PDOCnt, WORD *Cobid, BYTE *IsNew, BYTE *DLen, BYTE *Data, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *Ctx, uint8_t ComPort, uint8_t PDOCnt, uint16_t *Cobid, uint8_t *IsNew, uint8_t *DLen, uint8_t *Data, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -485,7 +492,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetMultiPDOData(BYTE ComPort, BYTE PDOCnt, W
 //			  *Id_List: Response *PDO_Cnt number RxPDO ID List
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetRxPDOID(BYTE ComPort, BYTE Node, BYTE *PDO_Cnt, WORD *Id_List, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetRxPDOID(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t *PDO_Cnt, uint16_t *Id_List, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -498,7 +505,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetRxPDOID(BYTE ComPort, BYTE Node, BYTE *PD
 //			  *Id_List: Response *PDO_Cnt number TxPDO ID List
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetTxPDOID(BYTE ComPort, BYTE Node, BYTE *PDO_Cnt, WORD *Id_List, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetTxPDOID(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t *PDO_Cnt, uint16_t *Id_List, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -512,7 +519,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetTxPDOID(BYTE ComPort, BYTE Node, BYTE *PD
 //			  PDO_No: PDO No. 0 ~ 511
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_InstallPDO(BYTE ComPort, BYTE Node, WORD Cobid, BYTE RxTx, WORD PDO_No, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallPDO(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t RxTx, uint16_t PDO_No, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -527,7 +534,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_InstallPDO(BYTE ComPort, BYTE Node, WORD Cob
 //			  EntryData: Mapping Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_DynamicPDO(BYTE ComPort, BYTE Node, WORD Cobid, BYTE RxTx, BYTE Entry, DWORD EntryData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_DynamicPDO(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t RxTx, uint8_t Entry, uint32_t EntryData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -540,7 +547,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_DynamicPDO(BYTE ComPort, BYTE Node, WORD Cob
 //			  Entry: Remove Entry, 0 is for whole PDO
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_RemovePDO(BYTE ComPort, BYTE Node, WORD Cobid, BYTE Entry, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemovePDO(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t Entry, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -552,7 +559,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemovePDO(BYTE ComPort, BYTE Node, WORD Cobi
 //			  New_Cobid: Want to change to New Cobid
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ChangePDOID(BYTE ComPort, WORD Old_Cobid, WORD New_Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ChangePDOID(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Old_Cobid, uint16_t New_Cobid, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -569,7 +576,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_ChangePDOID(BYTE ComPort, WORD Old_Cobid, WO
 //			  *Map_Data: Mapping Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetPDOMapInfo(BYTE ComPort, WORD Cobid, WORD *PDONo, BYTE *RxTx, BYTE *Tx_Type, WORD *Event_Timer, BYTE *Entry_Cnt, DWORD *Map_Data, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetPDOMapInfo(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint16_t *PDONo, uint8_t *RxTx, uint8_t *Tx_Type, uint16_t *Event_Timer, uint8_t *Entry_Cnt, uint32_t *Map_Data, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -586,10 +593,10 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetPDOMapInfo(BYTE ComPort, WORD Cobid, WORD
 //			  Tx_Type: Set transmission type
 //			  Event_Timer: Set event timer
 //			  EntryUse: Total Mapping Entry
-//			  *EntryData: DWORD array for Total Mapping Data
+//			  *EntryData: uint32_t array for Total Mapping Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_InstallPDO_List(BYTE ComPort, BYTE Node, WORD Cobid, BYTE RxTx, WORD PDO_No, BYTE Tx_Type, WORD Event_Timer, BYTE EntryUse, DWORD *EntryData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallPDO_List(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t RxTx, uint16_t PDO_No, uint8_t Tx_Type, uint16_t Event_Timer, uint8_t EntryUse, uint32_t *EntryData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -602,7 +609,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_InstallPDO_List(BYTE ComPort, BYTE Node, WOR
 //			  Entry: Remove Entry, 0 is for whole PDO
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_RemovePDO_List(BYTE ComPort, BYTE Node, WORD Cobid, BYTE Entry, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemovePDO_List(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t Entry, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -614,7 +621,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemovePDO_List(BYTE ComPort, BYTE Node, WORD
 //			  Entry: useful entry
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDOUseEntry(BYTE ComPort, WORD Cobid, BYTE Entry, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDOUseEntry(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint8_t Entry, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -626,7 +633,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDOUseEntry(BYTE ComPort, WORD Cobid, BYTE E
 //			  Tx_Type: Transmission Type
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDOTxType(BYTE ComPort, WORD Cobid, BYTE Tx_Type, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDOTxType(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint8_t Tx_Type, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -639,7 +646,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDOTxType(BYTE ComPort, WORD Cobid, BYTE Tx_
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
 
-I7565CPM_API WORD CALLBACK I7565CPM_PDOEventTimer(BYTE ComPort, WORD Cobid, WORD Timer, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDOEventTimer(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint16_t Timer, uint8_t BlockMode);
 ////////////////////////////////////////
 // Driver Version: 2.03
 // Firmware Version: 2.02
@@ -650,7 +657,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDOEventTimer(BYTE ComPort, WORD Cobid, WORD
 //			  Time: Inhibit Time
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_PDOInhibitTime(BYTE ComPort, WORD Cobid, WORD Time, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_PDOInhibitTime(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint16_t Time, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -662,7 +669,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_PDOInhibitTime(BYTE ComPort, WORD Cobid, WOR
 //			  Cobid: SYNC ID
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ChangeSYNCID(BYTE ComPort, BYTE Node, WORD Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ChangeSYNCID(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -676,7 +683,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_ChangeSYNCID(BYTE ComPort, BYTE Node, WORD C
 //			  Cobid: PDO Cob ID
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SetSYNC_List(BYTE ComPort, BYTE Node, WORD Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SetSYNC_List(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -688,7 +695,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SetSYNC_List(BYTE ComPort, BYTE Node, WORD C
 //			  *Cobid: SYNC ID
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetSYNCID(BYTE ComPort, BYTE Node, WORD *Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetSYNCID(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t *Cobid, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -701,7 +708,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetSYNCID(BYTE ComPort, BYTE Node, WORD *Cob
 //			  Times: Cyclic times, 0 is always contiune
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SendSYNCMsg(BYTE ComPort, WORD Cobid, WORD Timer, DWORD Times, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SendSYNCMsg(CPM_CTX *Ctx, uint8_t ComPort, uint16_t Cobid, uint16_t Timer, uint32_t Times, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -709,12 +716,12 @@ I7565CPM_API WORD CALLBACK I7565CPM_SendSYNCMsg(BYTE ComPort, WORD Cobid, WORD T
 // Function: CPM_GetCyclicSYNCInfo
 // Description: Get Cyclic SYNC Info
 // Parameter: ComPort: I-7565-CPM USB Com Port
-//			  *Cobid: 5 WORD Array, SYNC ID
-//			  *Timer: 5 WORD Array, Cyclic timer, 0 is stop or 1 time and
-//			  *Times: 5 DWORD Array, Cyclic times, 0 is always contiune
+//			  *Cobid: 5 uint16_t Array, SYNC ID
+//			  *Timer: 5 uint16_t Array, Cyclic timer, 0 is stop or 1 time and
+//			  *Times: 5 uint32_t Array, Cyclic times, 0 is always contiune
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetCyclicSYNCInfo(BYTE ComPort, WORD *Cobid, WORD *Timer, DWORD *Times, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetCyclicSYNCInfo(CPM_CTX *Ctx, uint8_t ComPort, uint16_t *Cobid, uint16_t *Timer, uint32_t *Times, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -726,7 +733,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetCyclicSYNCInfo(BYTE ComPort, WORD *Cobid,
 //			  Cobid: EMCY ID
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ChangeEMCYID(BYTE ComPort, BYTE Node, WORD Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ChangeEMCYID(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t BlockMode);
 
 //////////////////////////////////////// 
 // Driver Version: 2.00
@@ -740,7 +747,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_ChangeEMCYID(BYTE ComPort, BYTE Node, WORD C
 //			  Cobid: PDO Cob ID
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_SetEMCY_List(BYTE ComPort, BYTE Node, WORD Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_SetEMCY_List(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t Cobid, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -752,7 +759,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_SetEMCY_List(BYTE ComPort, BYTE Node, WORD C
 //			  *Cobid: EMCY ID
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetEMCYID(BYTE ComPort, BYTE Node, WORD *Cobid, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetEMCYID(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint16_t *Cobid, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.01
@@ -765,7 +772,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetEMCYID(BYTE ComPort, BYTE Node, WORD *Cob
 //			  *Data: EMCY Data
 //			  BlockMode: Function Mode: Non-block function mode = 0, Block function mode = 1
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ReadLastEMCY(BYTE ComPort, BYTE Node, BYTE *IsNew, BYTE *RData, BYTE BlockMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ReadLastEMCY(CPM_CTX *Ctx, uint8_t ComPort, uint8_t Node, uint8_t *IsNew, uint8_t *RData, uint8_t BlockMode);
 
 ////////////////////////////////////////
 // Driver Version: 2.02
@@ -775,7 +782,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_ReadLastEMCY(BYTE ComPort, BYTE Node, BYTE *
 // Parameter: *ComPort: I-7565-CPM USB Com Port
 //		      *Node: Slave Node Id
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetBootUpNodeAfterAdd(BYTE *ComPort, BYTE *Node);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetBootUpNodeAfterAdd(CPM_CTX *Ctx, uint8_t *ComPort, uint8_t *Node);
 
 // I7565CPM_InstallBootUpISR:
 // Driver Version: 2.02
@@ -783,8 +790,8 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetBootUpNodeAfterAdd(BYTE *ComPort, BYTE *N
 // After called I7565CPM_InstallBootUpISR to install Boot ISR function.
 // When the Master received a Boot up message send from other slave device witch
 // had been added to the Master by calling I7565CPM_AddNode, the Boot up ISR will be executed.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallBootUpISR(BYTE ComPort, void (*BOOTISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveBootUpISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallBootUpISR(CPM_CTX *Ctx, uint8_t ComPort, void (*BOOTISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveBootUpISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 // I7565CPM_InstallRxSDOISR:
 // Driver Version: 2.00
@@ -792,16 +799,16 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveBootUpISR(BYTE ComPort);
 // After called I7565CPM_InstallEMCYISR to install EMCY ISR function.
 // When the Master received a EMCY message send from other slave device witch
 // had been added to the Master by calling I7565CPM_AddNode, the EMCY ISR will be executed.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallEMCYISR(BYTE ComPort, void (*EMCYISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveEMCYISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallEMCYISR(CPM_CTX *Ctx, uint8_t ComPort, void (*EMCYISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveEMCYISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 // I7565CPM_InstallNMTErrISR:
 // Driver Version: 2.00
 // Firmware Version: 2.01
 // After called I7565CPM_InstallNMTErrISR to install NMTErr ISR function.
 // When the Master occured a Node_Guarding_Event or Heartbeat_Event, the NMTErr ISR will be executed.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallNMTErrISR(BYTE ComPort, void (*NMTERRISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveNMTErrISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallNMTErrISR(CPM_CTX *Ctx, uint8_t ComPort, void (*NMTERRISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveNMTErrISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -812,7 +819,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveNMTErrISR(BYTE ComPort);
 //		      *Node: Slave Node Id
 //			  *Data: EMCY Data
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetEMCYData(BYTE *ComPort, BYTE *Node, BYTE *Data);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetEMCYData(CPM_CTX *Ctx, uint8_t *ComPort, uint8_t *Node, uint8_t *Data);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -825,7 +832,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetEMCYData(BYTE *ComPort, BYTE *Node, BYTE 
 //                         If Node_Guarding_Event, Mode = CPM_Node_Guarding_Event
 //                         And if Heartbeat_Event, Mode = CPM_Heartbeat_Event
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetNMTError(BYTE *ComPort, BYTE *Node, BYTE *NMTErrMode);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetNMTError(CPM_CTX *Ctx, uint8_t *ComPort, uint8_t *Node, uint8_t *NMTErrMode);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Following ISR Funtions are only for Master with node id > 0.
@@ -838,8 +845,8 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetNMTError(BYTE *ComPort, BYTE *Node, BYTE 
 // If the Master had called I7565CPM_InitMaster to initial Master with node n (128 > n > 0).
 // After installed I7565CPM_InstallReadSDOISR, when the Master received a Read RxSDO message (message Cob ID is 0x600+n)
 // and the Master will produce an interrupt to execute the RSDOISR ISR function.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallReadSDOISR(BYTE ComPort, void (*RSDOISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveReadSDOISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallReadSDOISR(CPM_CTX *Ctx, uint8_t ComPort, void (*RSDOISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveReadSDOISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 // I7565CPM_InstallWriteSDOISR:
 // Driver Version: 2.00
@@ -847,8 +854,8 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveReadSDOISR(BYTE ComPort);
 // If the Master had called I7565CPM_InitMaster to initial Master with node n (128 > n > 0).
 // After installed I7565CPM_InstallWriteSDOISR, when the Master received a Write RxSDO message (message Cob ID is 0x600+n)
 // and the Master will produce an interrupt to execute the WSDOISR ISR function.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallWriteSDOISR(BYTE ComPort, void (*WSDOISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveWriteSDOISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallWriteSDOISR(CPM_CTX *Ctx, uint8_t ComPort, void (*WSDOISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveWriteSDOISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 // I7565CPM_InstallRxPDOISR:
 // Driver Version: 2.00
@@ -857,8 +864,8 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveWriteSDOISR(BYTE ComPort);
 // And if the Master also had called I7565CPM_InstallPDO_List to install a RxPDO to itself (ex: PDO Cob ID is 0x200+n).
 // After installed I7565CPM_InstallRxPDOISR, when the Master received the RxPDO message
 // and the Master will produce an interrupt to execute the RXPDOISR ISR function.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallRxPDOISR(BYTE ComPort, void (*RXPDOISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveRxPDOISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallRxPDOISR(CPM_CTX *Ctx, uint8_t ComPort, void (*RXPDOISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveRxPDOISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 // I7565CPM_InstallRemotePDOISR:
 // Driver Version: 2.00
@@ -867,8 +874,8 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveRxPDOISR(BYTE ComPort);
 // And if the Master also had called I7565CPM_InstallPDO_List to install a TxPDO to itself (ex: PDO Cob ID is 0x180+n).
 // After installed I7565CPM_InstallRemotePDOISR, when the Master received the TxPDO message
 // and the Master will produce an interrupt to execute the REMOTEPDOISR ISR function.
-I7565CPM_API WORD CALLBACK I7565CPM_InstallRemotePDOISR(BYTE ComPort, void (*REMOTEPDOISR)());
-I7565CPM_API WORD CALLBACK I7565CPM_RemoveRemotePDOISR(BYTE ComPort);
+I7565CPM_API uint16_t CALLBACK I7565CPM_InstallRemotePDOISR(CPM_CTX *Ctx, uint8_t ComPort, void (*REMOTEPDOISR)());
+I7565CPM_API uint16_t CALLBACK I7565CPM_RemoveRemotePDOISR(CPM_CTX *Ctx, uint8_t ComPort);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -879,7 +886,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_RemoveRemotePDOISR(BYTE ComPort);
 //		      *Index: Index of Object Dectionary
 //			  *SubIndex: SubIndex of Object Dectionary
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetMasterReadSDOEvent(BYTE *ComPort, WORD *Index, BYTE *SubIndex);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetMasterReadSDOEvent(CPM_CTX *Ctx, uint8_t *ComPort, uint16_t *Index, uint8_t *SubIndex);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -892,7 +899,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetMasterReadSDOEvent(BYTE *ComPort, WORD *I
 //			  *WLen: Write Data Length
 //			  *WData: Write Data
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetMasterWriteSDOEvent(BYTE *ComPort, WORD *Index, BYTE *SubIndex, BYTE *WLen, BYTE *WData);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetMasterWriteSDOEvent(CPM_CTX *Ctx, uint8_t *ComPort, uint16_t *Index, uint8_t *SubIndex, uint8_t *WLen, uint8_t *WData);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -906,7 +913,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetMasterWriteSDOEvent(BYTE *ComPort, WORD *
 //			  Len: Response data length (0 ~ 4) (Note: Write response must 0-byte)
 //			  *Data: Response data array (max. 4-bytes)
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ResponseMasterSDO(BYTE ComPort, BYTE ResType, WORD Index, BYTE SubIndex, BYTE Len, BYTE *Data);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *Ctx, uint8_t ComPort, uint8_t ResType, uint16_t Index, uint8_t SubIndex, uint8_t Len, uint8_t *Data);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -916,7 +923,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_ResponseMasterSDO(BYTE ComPort, BYTE ResType
 // Parameter: *ComPort: I-7565-CPM USB Com Port
 //		      *CobId: PDO Cob Id
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetMasterRemotePDOEvent(BYTE *ComPort, WORD *CobId);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetMasterRemotePDOEvent(CPM_CTX *Ctx, uint8_t *ComPort, uint16_t *CobId);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -928,7 +935,7 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetMasterRemotePDOEvent(BYTE *ComPort, WORD 
 //			  *WLen: Write Data Length
 //			  *WData: Write Data
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_GetMasterRxPDOEvent(BYTE *ComPort, WORD *CobId, BYTE *WLen, BYTE *WData);
+I7565CPM_API uint16_t CALLBACK I7565CPM_GetMasterRxPDOEvent(CPM_CTX *Ctx, uint8_t *ComPort, uint16_t *CobId, uint8_t *WLen, uint8_t *WData);
 
 ////////////////////////////////////////
 // Driver Version: 2.00
@@ -940,7 +947,20 @@ I7565CPM_API WORD CALLBACK I7565CPM_GetMasterRxPDOEvent(BYTE *ComPort, WORD *Cob
 //			  Len: Response data length (1 ~ 8)
 //			  *Data: Response data array (max. 8-bytes)
 ////////////////////////////////////////
-I7565CPM_API WORD CALLBACK I7565CPM_ResponseMasterPDO(BYTE ComPort, WORD CobId, BYTE Len, BYTE *Data);
+I7565CPM_API uint16_t CALLBACK I7565CPM_ResponseMasterPDO(CPM_CTX *Ctx, uint8_t ComPort, uint16_t CobId, uint8_t Len, uint8_t *Data);
+
+
+//*****************************************************************************
+// [рефакторинг] Управление контекстами: один контекст = один открытый порт.
+// Первый I7565CPM_InitMaster привязывает ComPort к контексту; вызовы с чужим
+// ComPort возвращают CPM_MasterNotInit. ShutdownMaster отвязывает порт.
+//*****************************************************************************
+
+I7565CPM_API uint16_t CALLBACK I7565CPM_CreateContext(CPM_CTX **Ctx);
+// Создать контекст. 0 = ок, 16 (CPM_MemAllocErr) = не хватило памяти.
+
+I7565CPM_API uint16_t CALLBACK I7565CPM_DestroyContext(CPM_CTX *Ctx);
+// Уничтожить контекст (закрывает порт, если привязан). 0 = ок.
 
 #ifdef __cplusplus
 }
