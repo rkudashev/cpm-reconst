@@ -120,12 +120,12 @@
 | FUN_180001010 | 634 | инициализация глобального состояния (PROCESS_ATTACH) | `InitGlobals` §3 |
 | FUN_180001290 | 990 | опрос записи ответа: Wait / '(' / доставка / таймаут | `CheckResponse` §7 |
 | FUN_180001670 | 72 | остановка RX-потока | `KillRxThread` §3 |
-| FUN_1800021e0 | 92 | MFC CString/CFile-хелпер (копирование) | — (чистый C: `fopen`/`fgets`) |
-| FUN_180002240 | 329 | MFC CString-хелпер (operator=/освобождение) | — |
+| FUN_1800021e0 | 92 | инициализация EDS-дескриптора: `path[0x100]` без NUL, `size = 0` | `EdsInit` §10 |
+| FUN_180002240 | 329 | чтение EDS-файла в память (MFC `CFile`: Open/GetLength/Read + malloc) | `EdsLoadFile` §10 |
 | FUN_180002390 | 304 | поиск значения `[секция]`→`ключ` в EDS-файле | аналог — `EdsGetValue` §10 |
-| FUN_1800024c0 | 633 | разбор значения EDS (`$NodeID`, `0x…`, `0x80000000\|`) | аналог — `EdsParseValue` §10 |
+| FUN_1800024c0 | 633 | разбор значения EDS: `$NODEID` (любой регистр), `N+$NODEID`, `0x…`/десятичное; 0 — ок, `0x33` — ошибка | аналог — `EdsParseValue` §10 |
 | FUN_180002740 | 100 | остановка потока EDS-конфигуратора | `KillSyncThread` §3 |
-| FUN_1800027b0 | 51 | MFC `AfxGetApp`-заглушка | — |
+| FUN_1800027b0 | 51 | конструктор `CI7565CPMApp`: `CWinApp()`, `timeBeginPeriod(1)` (IAT 0x18000E1F0), `InitGlobals` | начало §11: `timeBeginPeriod` + `InitGlobals` в `DllMain` |
 | FUN_1800027f0 | 116 | запись в COM (`':'`-кадр) | `ComWrite` §3 |
 | FUN_180002870 | 113 | чтение из COM | `ComRead` §3 |
 | FUN_1800028f0 | 71 | закрытие COM-порта | `CloseCom` §3 |
@@ -138,7 +138,8 @@
 | FUN_180003940 | 80 | запуск RX-потока | `StartRxThread` §6 |
 | FUN_18000abe0 | 2998 | тело EDS-конфигуратора ([1000]/[1005]/[1008+]→PDO) | `ConfigureFromEDS` §10 (см. `dis_eds.asm`) |
 | FUN_18000b7a0 | 90 | поток EDS-конфигуратора (берёт delay/timeout/path из `g_edsParam`) | `EdsThreadProc` §10 |
-| FUN_18000b800 | 107 | старт потока конфигурации, `g_syncStatus[slot]='('` | начало `EDS_Load`/`ConfigureFromEDS` §10 |
+| FUN_18000b800 | 107 | старт потока конфигуратора: `CreateThread(FUN_18000b7a0)`, `g_syncStatus[slot]='('` | async-ветка `EDS_Load` §10 |
+| FUN_18000bac0 | 72 | рукопожатие: `$00M\0` → `!007565CPM`, до 10 попыток (Sleep 10/5 мс) | inline-часть `InitMaster` §3 |
 
 «Инлайн» в двух последних строках §6 доказывается адресами: между
 `FUN_180002b50` (+2179 Б → 0x1800033E0) и `FUN_1800033e0`, а также внутри
@@ -157,7 +158,11 @@
 | `MarkPending`, `WaitResponse`, `SendMarked`, `CmdVoid`, `CmdData`, `WaitAck` §5 | общий код всех экспортов; в оригинале размотан копиями внутри каждой (экспортные тела 450–700 Б) |
 | `FireEvent`, `OnSdoReadSegment` §6 | инлайн внутри `FUN_180002b50` (см. выше) |
 | `FireIsr` §6 | инлайн в `FUN_1800035a0` |
-| `EdsInit`, `EdsLoadFile`, `EdsGetValue`, `EdsParseValue`, `EdsInstallPdo` §10 | переосмысление MFC `CFile`/`CString`-кластера FUN_1800021e0..24c0 |
+| `EdsInit` §10 | FUN_1800021e0 |
+| `EdsLoadFile` §10 | FUN_180002240 |
+| `EdsGetValue` §10 | FUN_180002390 |
+| `EdsParseValue` §10 | FUN_1800024c0 |
+| `EdsInstallPdo` §10 | инлайн внутри `FUN_18000abe0` (тело 2998 Б покрывает [1000]/[1005]/[1014] и оба PDO-цикла) |
 
 ## 4. Остаток образа: CRT/MFC-обвязка (~120 функций)
 
@@ -169,7 +174,8 @@
 - **MFC-каркас**: `InternalDllMain`/`RawDllMain`/`DllMain` @0x18000C2D4,
   `AfxWinInit`/`AfxTermThread`/`AFX_MODULE_STATE`/`AFX_MAINTAIN_STATE2`,
   заглушки методов `CWinApp`/`CFile` (тела по 6 Б — импортные thunks);
-  FUN_18000ba90/bac0/bed0/c620/c318 из этого кластера;
+  FUN_18000ba90/bed0/c620/c318 из этого кластера (`FUN_18000bac0` —
+  рукопожатие `InitMaster`, перенесено в §2);
 - **CRT-стартап**: `_CRT_INIT`, `__DllMainCRTStartup`, `atexit`/`_onexit`,
   `__security_init_cookie`/`__report_gsfailure`, `eh_vector_destructor_iterator`,
   unwind-хелперы (`Unwind@…`, `__GSHandlerCheckCommon`), FUN_18000cc74/
