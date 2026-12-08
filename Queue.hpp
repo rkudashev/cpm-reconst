@@ -9,59 +9,52 @@
 // Вместимость полезных элементов N-1: состояние head == tail означает «пусто».
 template <typename T, size_t N>
 class Queue {
-    T data[N];
-    size_t head;
-    size_t tail;
-public:
-    Queue() : head(0), tail(0)
-    {
-        memset(data, 0, sizeof(data));
+  T data[N];
+  size_t head;
+  size_t tail;
+
+ public:
+  Queue() : head(0), tail(0) {
+    memset(data, 0, sizeof(data));
+  }
+
+  void push(T value) {
+    data[head] = value;
+    head++;
+
+    if (head >= N) {
+      head = 0;
     }
 
-    void push(T value)
-    {
-        data[head] = value;
-        head++;
+    if (head == tail) {
+      tail++;
 
-        if(head >= N)
-        {
-            head = 0;
-        }
-
-        if(head == tail)
-        {
-            tail++;
-
-            if(tail >= N)
-            {
-                tail = 0;
-            }
-        }
-    }
-
-    T pop()                        // вызывать только при !isEmpty()
-    {
-        T temp = data[tail++];
-
-        if(tail >= N)
-        {
-            tail = 0;
-        }
-
-        return temp;
-    }
-
-    bool isEmpty() const
-    {
-        return tail == head;
-    }
-
-    void clear()                   // аналог «tail = head = 0» оригинала
-    {
-        head = 0;
+      if (tail >= N) {
         tail = 0;
+      }
+    }
+  }
+
+  T pop()  // вызывать только при !isEmpty()
+  {
+    T temp = data[tail++];
+
+    if (tail >= N) {
+      tail = 0;
     }
 
+    return temp;
+  }
+
+  bool isEmpty() const {
+    return tail == head;
+  }
+
+  void clear()  // аналог «tail = head = 0» оригинала
+  {
+    head = 0;
+    tail = 0;
+  }
 };
 
-#endif // QUEUE_HPP
+#endif  // QUEUE_HPP

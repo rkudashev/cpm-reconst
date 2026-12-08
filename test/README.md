@@ -28,7 +28,7 @@
 # а оригинал использует свои ординалы (GetVersion=@1, InitMaster=@3, ...)
 cd "vc 64-bit lib"
 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" rea-mingw bash -c '
-  x86_64-w64-mingw32-g++ -shared -DI7565CPM_API_EXPORTS -O1 -Wall -Wextra -Werror -static-libstdc++ -o I7565CPM_reconstructed/I7565CPM_rebuilt.dll I7565CPM_reconstructed/I7565CPM.cpp I7565CPM_reconstructed/WinDll.cpp I7565CPM_reconstructed/I7565CPM.def -lwinmm -static-libgcc
+  x86_64-w64-mingw32-g++ -shared -std=c++17 -DI7565CPM_API_EXPORTS -O1 -Wall -Wextra -Werror -static-libstdc++ -o I7565CPM_reconstructed/I7565CPM_rebuilt.dll I7565CPM_reconstructed/I7565CPM.cpp I7565CPM_reconstructed/WinDll.cpp I7565CPM_reconstructed/I7565CPM.def -lwinmm -static-libgcc
   x86_64-w64-mingw32-g++ -O1 -std=c++14 -Wall -Wextra -Werror -o I7565CPM_reconstructed/test/testharness.exe I7565CPM_reconstructed/test/harness.cpp I7565CPM_reconstructed/test/scenarios.cpp I7565CPM_reconstructed/test/scenarios_real.cpp -static-libgcc -static-libstdc++'
 
 # матрица (Git Bash; testharness.exe — Windows-PE, выполняется на хосте)
@@ -36,6 +36,71 @@ cd I7565CPM_reconstructed/test
 py -I run_all.py            # все 27 сценариев
 py -I run_all.py eds init   # подмножество
 py -I run_all.py u_eds      # только сценарии из утилиты: перечислить по имени
+```
+
+### Вариант через CMake (образ `cpm-dev`)
+
+Альтернатива docker-one-liner'у: самодокументированный образ с mingw-w64 (GCC 12,
+posix-threads), cmake+ninja, clang-format/clang-tidy/cppcheck, gcovr/lcov, valgrind
+(для linux-сборок ядра), gdb-multiarch. Wine НЕ используется: тесты гоняются на хосте.
+
+```bash
+cd "vc 64-bit lib"
+sh re_scripts/build_cmake.sh                      # образ соберётся при первом запуске
+# вручную: cmake -S I7565CPM_reconstructed -B build-mingw -G Ninja #          -DCMAKE_TOOLCHAIN_FILE=re_scripts/mingw.toolchain.cmake -DCMAKE_BUILD_TYPE=
+#          cmake --build build-mingw -j
+```
+Артефакты те же: `I7565CPM_rebuilt.dll` и `test/testharness.exe` (матрица 27/27 проверена).
+Внимание: сборка в `build-cov` (покрытие) перезаписывает те же артефакты — после неё
+пересоберите `build-mingw` (`cmake --build build-mingw --clean-first`).
+
+### Покрытие без wine (gcov через GCOV_PREFIX)
+
+```bash
+# 1) сборка с инструментацией (в контейнере)
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" -w /w cpm-dev bash -c '
+  cmake -S I7565CPM_reconstructed -B build-cov -G Ninja         -DCMAKE_TOOLCHAIN_FILE=/w/re_scripts/mingw.toolchain.cmake -DCMAKE_BUILD_TYPE=         -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage         -DCMAKE_SHARED_LINKER_FLAGS=--coverage && cmake --build build-cov -j'
+# 2) прогон на хосте — .gcda уезжают в re_work/covdata (GCOV_PREFIX_STRIP=1 срезает "/w")
+export GCOV_PREFIX="$(pwd -W)/re_work/covdata" GCOV_PREFIX_STRIP=1
+for s in init sdo_rw seg_read; do mkdir -p re_work/covrun/$s && (cd re_work/covrun/$s &&   ../../../I7565CPM_reconstructed/test/testharness.exe   ../../../I7565CPM_reconstructed/I7565CPM_rebuilt.dll $s log >/dev/null); done
+# 3) отчёт (в контейнере): сложить .gcda на место и позвать gcovr
+#    cp -r re_work/covdata/build-cov/. build-cov/
+#    gcovr -r . --object-directory build-cov --gcov-executable x86_64-w64-mingw32-gcov #          --filter I7565CPM_reconstructed --txt re_work/coverage/coverage.txt #          --html re_work/coverage/coverage.html
+```
+
+### Статанализ (профиль C++) и стиль
+
+Ядро — cppcheck 2.17, собранный прямо в cpm-dev (Debian заморожен на 2.10, там
+нет `--report-type`; тот же рецепт, что в Dockerfile.cppcheck). `--report-type`
+проверок не добавляет: он подписывает находки ядра номерами правил и
+классификацией (Required/Advisory) по встроенной таблице соответствия.
+C++-стандарты на выбор через кэш-переменную `CPPCHECK_REPORT_TYPE`:
+`autosar` (по умолчанию), `misra-cpp-2023`, `misra-cpp-2008`, `cert-cpp-2016`.
+Отдельных чекеров AUTOSAR/MISRA C++ нет ни в open-source cppcheck, ни в
+clang-tidy (`--autosar`/`--premium=...` — платный Cppcheck Premium); аддон
+misra.py (MISRA C:2012 — правила для C) сознательно не используется. Настоящий
+MISRA C++-профиль — это PVS-Studio/Coverity/Axivion.
+
+Команда — target `cppcheck` в CMakeLists (через обёртку):
+
+```bash
+sh re_scripts/build_cmake.sh cppcheck       # == cmake --build build-mingw --target cppcheck
+# другой стандарт: переконфигурировать с -DCPPCHECK_REPORT_TYPE=misra-cpp-2023
+# (пример в шапке re_scripts/build_cmake.sh) и повторить; либо автономно:
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" -w /w cpm-dev   cppcheck --report-type=autosar --enable=warning,style,performance,portability --cppcheck-build-dir=/tmp/bdd --std=c++17 --platform=win64            --inline-suppr --quiet -I I7565CPM_reconstructed I7565CPM_reconstructed
+```
+
+Текущее состояние (2.17.1): 199 находок, из них 155 подписаны AUTOSAR C++14:
+152× A5-2-2 (C-style приведения), 2× A12-1-1 (неинициализированные члены
+acc/param), 1× A12-1-4 (non-explicit ctor WaitMode); в раскраске misra-cpp-2023
+подписываются 8 (15.1.3, 15.1.4, 11.6.2 и 0.0.2 — находка без прямого
+эквивалента). Свежие отчёты: re_work/cppcheck_autosar_report.txt,
+re_work/cppcheck_misracpp2023_report.txt.
+
+Стиль — clang-format (.clang-format):
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" -w /w cpm-dev   clang-format --dry-run -Werror I7565CPM_reconstructed/Protocol.hpp
 ```
 
 Итог: `==== итог: 27/27 сценариев совпадают ====`. Логи прогонов остаются в

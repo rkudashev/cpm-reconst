@@ -1,0 +1,19 @@
+# Стиль реконструкции I7565CPM: Google, 2 пробела, ~100 колонок.
+# Проверка файла:  clang-format --dry-run -Werror <файл>
+# Переформат:      clang-format -i <файлы...>
+#
+# «1 строка — 1 выражение»: перечисленное ниже запрещает clang-format'у
+# схлопывать конструкции. Уже существующие однострочники (a; b; c;) он не
+# разбивает — разбиение существующего кода делается отдельным проходом.
+BasedOnStyle: Google
+IndentWidth: 2
+ColumnLimit: 100
+SortIncludes: false                      # инклуды в смысловом порядке, не сортировать
+PointerAlignment: Right                  # uint8_t *buf (и не выводить из файла)
+DerivePointerAlignment: false
+AllowShortFunctionsOnASingleLine: None   # короткие функции — многострочно
+AllowShortBlocksOnASingleLine: Never     # { a; b; } не merge'ить
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false

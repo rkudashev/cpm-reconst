@@ -10,9 +10,13 @@
 // На Linux: MsSleep -> nanosleep, TickMs -> clock_gettime(CLOCK_MONOTONIC).
 
 #include <stdint.h>
-#include <windows.h>   // Sleep/GetTickCount (единственная зависимость этого файла)
+#include <windows.h>  // Sleep/GetTickCount (единственная зависимость этого файла)
 
-inline void     MsSleep(uint32_t ms) { Sleep(ms); }
-inline uint32_t TickMs(void)         { return GetTickCount(); }
+inline void MsSleep(uint32_t ms) {
+  Sleep(ms);
+}
+inline uint32_t TickMs(void) {
+  return GetTickCount();
+}
 
-#endif // SYS_HPP
+#endif  // SYS_HPP

@@ -21,31 +21,34 @@
 // (неудачные вызовы API игнорируются).
 
 #include <stdint.h>
-#include <windows.h>   // единственная windows-зависимость потоков
+#include <windows.h>  // единственная windows-зависимость потоков
 
 typedef uint32_t (*ThreadFn)(void *);
 
 class Thread {
-public:
-    Thread() : h(NULL) {}
+ public:
+  Thread() : h(NULL) {
+  }
 
-    bool     idle(void) const { return h == NULL; }   // «дескриптора нет» (ориг.: hRxThread == 0)
+  bool idle(void) const {
+    return h == NULL;
+  }  // «дескриптора нет» (ориг.: hRxThread == 0)
 
-    void     start(ThreadFn fn, void *param)          // CreateThread с нулевыми атрибутами
-    {
-        h = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)fn, param, 0, NULL);
-    }
+  void start(ThreadFn fn, void *param)  // CreateThread с нулевыми атрибутами
+  {
+    h = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)fn, param, 0, NULL);
+  }
 
-    void     kill(void)                               // ориг.: GetExitCodeThread + TerminateThread
-    {
-        uint32_t code = 0;
-        GetExitCodeThread((HANDLE)h, (LPDWORD)&code);
-        TerminateThread((HANDLE)h, code);
-        h = NULL;
-    }
+  void kill(void)  // ориг.: GetExitCodeThread + TerminateThread
+  {
+    uint32_t code = 0;
+    GetExitCodeThread((HANDLE)h, (LPDWORD)&code);
+    TerminateThread((HANDLE)h, code);
+    h = NULL;
+  }
 
-private:
-    void *h;                                         // HANDLE, спрятанный от интерфейса
+ private:
+  void *h;  // HANDLE, спрятанный от интерфейса
 };
 
-#endif // THREAD_HPP
+#endif  // THREAD_HPP
