@@ -6,6 +6,10 @@
 
 #include <stdint.h>   // uint8_t/uint16_t/uint32_t: заголовок больше не требует windows.h
 
+#ifndef CALLBACK
+#define CALLBACK   // заголовок самодостаточен: на x64 соглашение вызова одно,
+#endif             // windows.h не требуется (на x86 CALLBACK был __stdcall)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
