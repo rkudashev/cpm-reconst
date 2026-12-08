@@ -28,7 +28,7 @@
 # а оригинал использует свои ординалы (GetVersion=@1, InitMaster=@3, ...)
 cd "vc 64-bit lib"
 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" rea-mingw bash -c '
-  x86_64-w64-mingw32-g++ -shared -std=c++17 -DI7565CPM_API_EXPORTS -O1 -Wall -Wextra -Werror -static-libstdc++ -o I7565CPM_reconstructed/I7565CPM_rebuilt.dll I7565CPM_reconstructed/I7565CPM.cpp I7565CPM_reconstructed/WinDll.cpp I7565CPM_reconstructed/I7565CPM.def -lwinmm -static-libgcc
+  x86_64-w64-mingw32-g++ -shared -std=c++17 -DI7565CPM_API_EXPORTS -O1 -Wall -Wextra -Werror -static-libstdc++ -o I7565CPM_reconstructed/I7565CPM_rebuilt.dll I7565CPM_reconstructed/I7565CPM.cpp I7565CPM_reconstructed/platform/win/WinDll.cpp I7565CPM_reconstructed/I7565CPM.def -lwinmm -static-libgcc
   x86_64-w64-mingw32-g++ -O1 -std=c++14 -Wall -Wextra -Werror -o I7565CPM_reconstructed/test/testharness.exe I7565CPM_reconstructed/test/harness.cpp I7565CPM_reconstructed/test/scenarios.cpp I7565CPM_reconstructed/test/scenarios_real.cpp -static-libgcc -static-libstdc++'
 
 # матрица (Git Bash; testharness.exe — Windows-PE, выполняется на хосте)

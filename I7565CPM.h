@@ -22,10 +22,17 @@
 extern "C" {
 #endif
 
+// Экспорт символов: Windows — dllexport/dllimport; POSIX — стандартная
+// видимостью default только для API (сборка .so идёт с -fvisibility=hidden,
+// внутренние классы ядра наружу не выходят).
+#if defined(_WIN32)
 #ifdef I7565CPM_API_EXPORTS
 #define I7565CPM_API extern "C" __declspec(dllexport)
 #else
 #define I7565CPM_API extern "C" __declspec(dllimport)
+#endif
+#else
+#define I7565CPM_API extern "C" __attribute__((visibility("default")))
 #endif
 
 // [рефакторинг] Контекст: один контекст = один открытый COM-порт со своим

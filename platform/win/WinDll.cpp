@@ -2,7 +2,7 @@
 // WinDll.cpp — ТОЧКА ВХОДА DLL ПОД WINDOWS (жизненный цикл библиотеки)    //
 //=========================================================================//
 // Вынесен из I7565CPM.cpp: протокольное ядро больше не включает windows.h.
-// Партнёр по порту — LinuxSo.cpp (constructor/destructor .so).
+// Партнёр по порту — platform/linux/LinuxSo.cpp (constructor/destructor .so).
 // Оригинал: CI7565CPMApp::CI7565CPMApp -> timeBeginPeriod(1).
 
 #include <windows.h>

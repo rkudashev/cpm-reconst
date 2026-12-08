@@ -14,11 +14,11 @@
 //      (реализации ядра разнесены ещё по Sys/Thread/ProtocolDefs/ReqTable/
 //       EventHub/ComPort/Eds .cpp; *.hpp — только контракты)
 //    §1  Контекст мастера (CPM_CTX = ComPort + Protocol + EdsRunner)
-//    §2  RX-поток (байты -> Protocol::feed, тик -> Protocol::tick)
+//    §2  RX-поток (байты -> Protocol::assembleFrames, тик -> Protocol::tick)
 //    §3  Экспортируемые функции API
 //    §4  ISR и очереди событий
 //    §5  EDS-конфигуратор
-//    §6  -> WinDll.cpp (точка входа DLL)
+//    §6  -> platform/win/WinDll.cpp (точка входа DLL)
 //
 //*****************************************************************************
 //
@@ -34,12 +34,12 @@
 #include <stdio.h>   // sprintf/fopen (.seg-файлы)
 
 // [рефакторинг] windows.h напрямую не включается: транспорт — ComPort,
-// потоки — Thread, время — Sys.hpp, точка входа — WinDll.cpp. Все *.hpp —
+// потоки — Thread, время — Sys.hpp, точка входа — platform/win/WinDll.cpp. Все *.hpp —
 // только контракты; windows.h остался в реализациях (Sys/Thread/ComPort/Eds .cpp).
 #include "I7565CPM.h"
 #include "Protocol.hpp"  // протокол: кодек + записи + события + ядро команды
 #include "Eds.hpp"  // парсер EDS-файла + EdsRunner
-#include "Sys.hpp"  // MsSleep/TickMs (Sleep/GetTickCount — внутри обёртки)
+#include "Sys.hpp"  // Sys::MsSleep/Sys::TickMs (Sleep/GetTickCount — внутри обёртки)
 
 #ifdef _MSC_VER
 #pragma comment(lib, "winmm.lib")  // mingw: линкуется через -lwinmm
@@ -113,7 +113,7 @@ static uint16_t CheckMaster(CPM_CTX *ctx, uint8_t *pNode) {
 //=========================================================================//
 
 // Транспортный цикл (оригинал FUN_1800035A0): байты из порта -> фреймер
-// Protocol::feed, неудачное чтение -> Protocol::rxFailed (сброс накопителя
+// Protocol::assembleFrames, неудачное чтение -> Protocol::rxFailed (сброс накопителя
 // за 10 неудач), каждый тик — диспетчеризация ISR и keepalive
 // (Protocol::tick, каждое 5-е обращение). Состояние фреймера — внутри
 // Protocol; при каждом старте потока сбрасывается resetRx() (в оригинале
@@ -127,17 +127,17 @@ static uint32_t RxThreadProc(void *param) {
     // [отступление от оригинала] кооперативная остановка: TerminateThread
     // оригинала (KillRxThread) убивал поток в произвольной точке — сейчас
     // тело само выходит, killRx() дожидается выхода (до ~1 мс: шаг цикла
-    // ограничен MsSleep(1) внизу).
+    // ограничен Sys::MsSleep(1) внизу).
     if (ctx->com.rxStopRequested())
       return 0;
 
-    if (ctx->com.read(&n, rbuf) == 0)
-      ctx->proto.feed(rbuf, n);
+    if (ctx->com.read(&n, rbuf) == 0) // считали байты из com
+      ctx->proto.assembleFrames(rbuf, n); // собираем фреймы из массива байт
     else
       ctx->proto.rxFailed();
     ctx->proto.tick();
 
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
 }
 
@@ -201,7 +201,7 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
         } else if (result != CPM_Wait) {
           return result;
         }
-        MsSleep(1);
+        Sys::MsSleep(1);
         if (!BlockMode)
           return CPM_Wait;  // 40
       }
@@ -223,13 +223,13 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
     uint16_t tryN;
     if (ctx->com.write(5, req) != 0)
       return CPM_ComPortErr;
-    MsSleep(10);
+    Sys::MsSleep(10);
     for (tryN = 0; tryN < 10; tryN++) {
       if (ctx->com.read(&rn, rb) == 0 && rb[0] == '!' && rb[1] == '0' && rb[2] == '0' &&
           rb[3] == '7' && rb[4] == '5' && rb[5] == '6' && rb[6] == '5' && rb[7] == 'C' &&
           rb[8] == 'P' && rb[9] == 'M')
         break;
-      MsSleep(5);
+      Sys::MsSleep(5);
     }
     if (tryN == 10)
       return CPM_ComPortErr;  // [оригинал 0x18000bd61] любая неудача рукопожатия -> 3
@@ -266,12 +266,12 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
       uint16_t c = ctx->proto.cancelRequest(CMD_INIT_MASTER, Node);
       if (c != 0)
         return c;
-      MsSleep(1);
+      Sys::MsSleep(1);
       continue;
     } else if (result != CPM_Wait) {
       return result;
     }
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
   ctx->proto.nodeId = Node;
   return status;  // 0 (0x18000be97)
@@ -372,7 +372,7 @@ uint16_t CALLBACK I7565CPM_GetCANStatus(CPM_CTX *ctx, uint8_t ComPort, uint8_t *
     } else if (result != CPM_Wait) {
       return result;
     }
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
 }
 
@@ -499,7 +499,7 @@ uint16_t CALLBACK I7565CPM_AddNode(CPM_CTX *ctx, uint8_t ComPort, uint8_t Node, 
         return result;
       if (!BlockMode)
         return CPM_Wait;
-      MsSleep(1);
+      Sys::MsSleep(1);
     }
   }
 
@@ -529,12 +529,12 @@ uint16_t CALLBACK I7565CPM_AddNode(CPM_CTX *ctx, uint8_t ComPort, uint8_t Node, 
       c = ctx->proto.cancelRequest(CMD_ADD_NODE, Node);
       if (c != 0)
         return c;
-      MsSleep(1);
+      Sys::MsSleep(1);
       continue;
     } else if (result != CPM_Wait) {
       return result;
     }
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
 }
 
@@ -827,7 +827,7 @@ uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t ComPort, uint8_t N
       } else if (result != CPM_Wait) {
         return result;
       }
-      MsSleep(1);
+      Sys::MsSleep(1);
       if (!BlockMode)
         return CPM_Wait;  // 40
     }
@@ -864,12 +864,12 @@ uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t ComPort, uint8_t N
       c = ctx->proto.cancelRequest(CMD_SDO_WRITE, Node);
       if (c != 0)
         return c;
-      MsSleep(1);
+      Sys::MsSleep(1);
       continue;
     }
     if (result != CPM_Wait)
       return result;
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
 parse:
   if (status != 0)
@@ -951,7 +951,7 @@ uint16_t CALLBACK I7565CPM_PDOWrite_Fast(CPM_CTX *ctx, uint8_t ComPort, uint16_t
   result = ctx->com.write((uint16_t)(DLen + 8), tx);
   if (result != 0)
     return result;  // [оригинал 0x180006866] 39/38
-  MsSleep(1);
+  Sys::MsSleep(1);
   return CPM_NoError;
 }
 
@@ -1002,7 +1002,7 @@ uint16_t CALLBACK I7565CPM_PDORemote_Fast(CPM_CTX *ctx, uint8_t ComPort, uint16_
   result = ctx->com.write(6, tx);
   if (result != 0)
     return result;  // [оригинал 0x180006b74] 39/38
-  MsSleep(1);
+  Sys::MsSleep(1);
   return CPM_NoError;
 }
 
@@ -1117,12 +1117,12 @@ uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t ComPort, uint8_
       c = ctx->proto.cancelRequest(CMD_GET_MULTI_PDO, 0);
       if (c != 0)
         return c;
-      MsSleep(1);
+      Sys::MsSleep(1);
       continue;
     }
     if (result != CPM_Wait)
       return result;
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
   if (status != 0)
     return status;  // [оригинал] статус устройства
@@ -1912,7 +1912,7 @@ uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *ctx, uint8_t ComPort, uint
 
   evt = &ctx->proto.hub.evt[1];  // запись события 0x41
   evt->flag = REC_PENDING;
-  evt->t0 = TickMs();
+  evt->t0 = Sys::TickMs();
   result = ctx->com.write(11, tx);
   if (result != 0)
     return result;
@@ -1942,7 +1942,7 @@ uint16_t CALLBACK I7565CPM_ResponseMasterPDO(CPM_CTX *ctx, uint8_t ComPort, uint
 
   evt = &ctx->proto.hub.evt[2];  // запись события 0x42
   evt->flag = REC_PENDING;
-  evt->t0 = TickMs();
+  evt->t0 = Sys::TickMs();
   result = ctx->com.write((uint16_t)(Len + 6), tx);
   if (result != 0)
     return result;
@@ -1969,7 +1969,6 @@ uint16_t CALLBACK I7565CPM_EDS_Load(CPM_CTX *ctx, uint8_t ComPort, uint8_t Node,
   if (!ctx->com.bound(ComPort))
     return CPM_MasterNotInit;
   EDS_PARAM *edsParam;
-  size_t n;
 
   if (CheckMaster(ctx, NULL) != 0)
     return CPM_MasterNotInit;
@@ -1977,8 +1976,9 @@ uint16_t CALLBACK I7565CPM_EDS_Load(CPM_CTX *ctx, uint8_t ComPort, uint8_t Node,
   edsParam = &ctx->eds.param;
   if (((char *)FilePath)[0] == '\0' || ((char *)FilePath)[1] == '\0') {
     // широкая строка — преобразовать (оригинал wcstombs_s; её результат
-    // не проверяется — 0x18000b946: файл просто не найдётся, статус 0x32)
-    wcstombs_s(&n, edsParam->path, 0x100, (const wchar_t *)FilePath, _TRUNCATE);
+    // не проверяется — 0x18000b946: файл просто не найдётся, статус 0x32).
+    // Sys::WideToMbs = wcstombs_s(_TRUNCATE) на Windows / wcstombs на Linux.
+    (void)Sys::WideToMbs(edsParam->path, 0x100, (const wchar_t *)FilePath);
   } else {
     memcpy(edsParam->path, FilePath, strlen(FilePath));  // как в оригинале: без NUL
   }
@@ -2004,7 +2004,7 @@ uint16_t CALLBACK I7565CPM_EDS_Load(CPM_CTX *ctx, uint8_t ComPort, uint8_t Node,
     uint16_t saved = ctx->eds.status;
     if (saved == DEV_PROCESSING) {
       while (ctx->eds.status == DEV_PROCESSING)
-        MsSleep(1);
+        Sys::MsSleep(1);
       saved = ctx->eds.status;  // перечитать итог конфигурации
       ctx->eds.killThread();
       return saved;
@@ -2194,7 +2194,7 @@ static uint32_t EdsThreadProc(void *param) {
   return 0;
 }
 
-// §11 (точка входа DLL) переехала в WinDll.cpp — протокольное ядро без windows.h.
+// §11 (точка входа DLL) переехала в platform/win/WinDll.cpp — протокольное ядро без windows.h.
 
 //*****************************************************************************
 // [рефакторинг] Управление контекстами: один контекст = один открытый порт.

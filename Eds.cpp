@@ -8,9 +8,10 @@
 
 #include "Eds.hpp"
 
-#include <stdio.h>  // fopen_s/fread/fseek
+#include <stdio.h>  // fread/fseek
 #include <stdlib.h> // strtoul/malloc
 #include <string.h> // memset/strcpy/strlen/strstr/memcpy
+#include "Sys.hpp"  // Sys::OpenFile (fopen_s на Windows / fopen на Linux)
 
 void EdsInit(EDS_FILE *evt, const char *path) {
   memset(evt->path, 0, 0x100);
@@ -26,7 +27,8 @@ void EdsLoadFile(EDS_FILE *evt) {
 
   evt->data = NULL;
   evt->size = 0;
-  if (fopen_s(&f, evt->path, "r") != 0)
+  f = Sys::OpenFile(evt->path, "r");
+  if (!f)
     return;
   while (!feof(f)) {
     n = fread(tmp, 1, 1000, f);

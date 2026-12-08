@@ -16,14 +16,14 @@
 //   события/ISR/очереди ............ EventHub.hpp/.cpp    (EVT_REC, ISR, Q*, EventHub)
 //   §К.1  кадры .................... Frame, buildFrame, markPending (Protocol.cpp)
 //   §К.2  class Protocol — карта (здесь)
-//   §К.3  приём .................... feed / rxFailed / tick / onFrame / onSdoReadSegment
+//   §К.3  приём .................... b/ rxFailed / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
 //                                    sendMarked / cmdVoid / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
 // ходят по проводу. Потоки тоже снаружи: RX-поток I7565CPM.cpp (§2) гоняет
-// feed()/rxFailed()/tick(); потоки EDS — EdsRunner (Eds.hpp). Время — через
-// Sys.hpp (TickMs/MsSleep). Windows-типов здесь нет, кроме тех, что приходят
+// assembleFrames()/rxFailed()/tick(); потоки EDS — EdsRunner (Eds.hpp). Время — через
+// Sys.hpp (Sys::TickMs/Sys::MsSleep). Windows-типов здесь нет, кроме тех, что приходят
 // из ComPort.hpp (внутри — Thread.hpp).
 //
 // Партнёр файла в оригинале: FUN_180001010..FUN_1800035A0 (ядро протокола).
@@ -33,7 +33,7 @@
 
 #include <stdint.h>
 #include "I7565CPM.h"   // коды ошибок CPM_*
-#include "Sys.hpp"      // TickMs/MsSleep
+#include "Sys.hpp"      // Sys::TickMs/Sys::MsSleep
 #include "ComPort.hpp"  // транспорт: class ComPort
 #include "ProtocolDefs.hpp"  // словарь протокола: константы, CpmCmd, WaitMode
 #include "ReqTable.hpp"  // REQ_REC + таблицы записей
@@ -70,7 +70,7 @@ class Protocol {
   // Сброс фреймера: при каждом старте RX-потока (в оригинале состояние было
   // локальными переменными потока и умирало вместе с ним).
   void resetRx(void);
-  void feed(const uint8_t *rbuf, uint16_t n);  // байты из порта -> фреймер
+  void assembleFrames(const uint8_t *rbuf, uint16_t n);  // байты из порта -> фреймер
   void rxFailed(void);                         // неудачное чтение порта
   void tick(void);  // диспетчеризация ISR + keepalive (каждое 5-е обращение)
 

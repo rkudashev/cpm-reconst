@@ -9,14 +9,14 @@
 //
 // Оглавление:
 //   §К.1  кадры .................... Frame, buildFrame, markPending
-//   §К.3  приём .................... feed / rxFailed / tick / onFrame / onSdoReadSegment
+//   §К.3  приём .................... b/ rxFailed / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
 //                                    sendMarked / cmdVoid / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
 // ходят по проводу. Потоки тоже снаружи: RX-поток I7565CPM.cpp (§2) гоняет
-// feed()/rxFailed()/tick(); потоки EDS — EdsRunner (Eds.hpp). Время — через
-// Sys.hpp (TickMs/MsSleep).
+// assembleFrames()/rxFailed()/tick(); потоки EDS — EdsRunner (Eds.hpp). Время — через
+// Sys.hpp (Sys::TickMs/Sys::MsSleep).
 //
 // Партнёр файла в оригинале: FUN_180001010..FUN_1800035A0 (ядро протокола).
 // Особенности/баги оригинала сохранены намеренно; места помечены
@@ -29,7 +29,7 @@
 #include <stdio.h>      // FILE: сегментированный приём в .seg-файл
 #include <stdlib.h>     // malloc/free
 #include <string.h>     // memcpy
-#include "Sys.hpp"      // TickMs/MsSleep
+#include "Sys.hpp"      // Sys::TickMs/Sys::MsSleep
 
 //=========================================================================//
 // §К.1 КАДРЫ                                                               //
@@ -82,7 +82,7 @@ uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes,
 // Пометить запись как «запрос в полёте».
 void markPending(REQ_REC *result) {
   result->flag = REC_PENDING;
-  result->t0 = TickMs();
+  result->t0 = Sys::TickMs();
 }
 
 //=========================================================================//
@@ -132,7 +132,7 @@ void Protocol::rxFailed(void)  // неудачное чтение порта
 // Автомат сборки кадров из байтового потока (оригинал — тело RX-потока
 // FUN_1800035A0). Кадр: ':' + LEN + payload[LEN]; частичные кадры копятся
 // в acc, мусор до ':' пропускается. Полный кадр — в onFrame.
-void Protocol::feed(const uint8_t *rbuf, uint16_t n) {
+void Protocol::assembleFrames(const uint8_t *rbuf, uint16_t n) {
   uint16_t i = 0;
   bool need_more = false;  // буфер кончился внутри незавершённого кадра — ждём следующее чтение
   while (i < n && !need_more) {
@@ -481,14 +481,14 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     result = req.pdo(cmd, id);
     status = result->status;
     if (status == DEV_EMPTY) {
-      if (TickMs() <= result->t0 + funcTimeout)
+      if (Sys::TickMs() <= result->t0 + funcTimeout)
         return CPM_Wait;
     } else if (status == DEV_PROCESSING) {  // '(': устройство обрабатывает
-      t = TickMs();
+      t = Sys::TickMs();
       result->status = DEV_EMPTY;
       if (t <= result->t0 + funcTimeout)
         return CPM_Processing;
-      t = TickMs();
+      t = Sys::TickMs();
       if ((uint32_t)(funcTimeout - t) <= funcTimeout)
         return CPM_Processing;  // [особенность оригинала]
     } else {
@@ -507,12 +507,12 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     result = req.sdo(cmd, id);
     status = result->status;
     if (status == DEV_EMPTY) {
-      if (TickMs() <= result->t0 + funcTimeout)
+      if (Sys::TickMs() <= result->t0 + funcTimeout)
         return CPM_Wait;
       result->status = DEV_EMPTY;
       result->len = 0;
     } else if (status == DEV_PROCESSING) {
-      t = TickMs();
+      t = Sys::TickMs();
       result->status = DEV_EMPTY;
       if (t <= result->t0 + funcTimeout)
         return CPM_Processing;
@@ -534,11 +534,11 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     evt = &hub.evt[cmd - 0x40];
     status = evt->status;
     if (status == DEV_EMPTY) {
-      if (TickMs() <= evt->t0 + funcTimeout)
+      if (Sys::TickMs() <= evt->t0 + funcTimeout)
         return CPM_Wait;
       evt->status = DEV_EMPTY;
     } else if (status == DEV_PROCESSING) {
-      t = TickMs();
+      t = Sys::TickMs();
       evt->status = DEV_EMPTY;
       if (t <= evt->t0 + funcTimeout)
         return CPM_Processing;
@@ -592,7 +592,7 @@ uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8
       if (c != 0)
         return c;
       if (!block) {  // [оригинал] non-block: Sleep(1) и 40 без повторного опроса
-        MsSleep(1);
+        Sys::MsSleep(1);
         return CPM_Wait;
       }
     } else if (result == CPM_Wait) {
@@ -601,7 +601,7 @@ uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8
     } else {
       return result;
     }
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
 }
 
@@ -691,6 +691,6 @@ uint16_t Protocol::waitAck(uint16_t cmd) {
     } else if (result != CPM_Wait) {
       return result;
     }
-    MsSleep(1);
+    Sys::MsSleep(1);
   }
 }
