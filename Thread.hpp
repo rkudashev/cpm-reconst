@@ -2,53 +2,59 @@
 #define THREAD_HPP
 
 //=========================================================================//
-// ОБЁРТКА НАД ПОТОКАМИ                                                    //
+// ОБЁРТКА НАД ПОТОКАМИ                                                     //
 //=========================================================================//
-// Единственное место DLL, где потоки зависят от windows.h: CreateThread /
-// GetExitCodeThread / TerminateThread. Все остальные модули (ComPort.hpp,
-// Eds.hpp, I7565CPM.cpp) видят только Thread и ThreadFn.
+// Все модули DLL (ComPort.cpp, Eds.cpp, I7565CPM.cpp) видят только Thread
+// и ThreadFn; реализация — Thread.cpp (там единственная платформенная
+// зависимость потоков: std::thread/std::atomic). Хендл потока не покидает
+// .cpp ни в каком виде — ни HANDLE, ни void*, ни uintptr_t.
 //
-// Интерфейс намеренно без windows-типов: дескриптор хранится как void*
-// (HANDLE на Windows — это и есть void*), сигнатура потока — собственный
-// ThreadFn без WINAPI/DWORD. Приведение к LPTHREAD_START_ROUTINE безопасно
-// ТОЛЬКО на x64 (одно соглашение вызова); при порте на x86 понадобится
-// трамплин с WINAPI.
+// Контракт намеренно платформенно-нейтрален и на 32/64-битной Windows, и на
+// POSIX: сигнатура потока — собственный ThreadFn без WINAPI/DWORD и без
+// конвенции вызова (её подбирает реализация: std::thread сам, либо
+// CreateThread + трамплин с WINAPI внутри .cpp — в обоих случаях заголовок
+// не меняется).
 //
-// Семантика оригинала сохранена: kill() сначала читает текущий код выхода
-// (GetExitCodeThread), затем завершает поток с тем же кодом
-// (TerminateThread) — ровно как KillRxThread FUN_180001670 /
-// KillSyncThread FUN_180002740; вызов на «пустом» объекте так же безвреден
-// (неудачные вызовы API игнорируются).
+// Семантика (кооперативная, [отступление от оригинала]):
+//   kill() = requestStop() + ожидание фактического завершения потока.
+//   Оригинал делал GetExitCodeThread + TerminateThread
+//   (KillRxThread FUN_180001670 / KillSyncThread FUN_180002740) — поток
+//   умирал в произвольной точке: с возможностью порвать WriteFile на
+//   середине кадра и писать в очереди параллельно со сбросом состояния.
+//   Здесь тело потока само выходит по stopRequested() (см. RxThreadProc и
+//   ConfigureFromEDS), kill() дождивается его выхода: грязные исходы
+//   «убили посреди записи» исчезли; цена — kill() ждёт окончания текущего
+//   шага (RX: до ~1 мс, EDS: до окончания одного блокирующего API-вызова).
+//   Код выхода оригинала был наблюдаем только самим TerminateThread —
+//   снаружи ничего не меняется.
+//   Вызов на «пустом» объекте (не start) по-прежнему безвреден.
 
 #include <stdint.h>
-#include <windows.h>  // единственная windows-зависимость потоков
 
 typedef uint32_t (*ThreadFn)(void *);
 
 class Thread {
  public:
-  Thread() : h(NULL) {
-  }
+  Thread();
+  ~Thread();  // RAII: остановка и ожидание, если поток ещё крутится
 
-  bool idle(void) const {
-    return h == NULL;
-  }  // «дескриптора нет» (ориг.: hRxThread == 0)
+  Thread(const Thread &) = delete;             // владение потока уникально
+  Thread &operator=(const Thread &) = delete;  // (раньше копировался сырой хендл)
 
-  void start(ThreadFn fn, void *param)  // CreateThread с нулевыми атрибутами
-  {
-    h = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)fn, param, 0, NULL);
-  }
+  bool idle(void) const;  // поток не запущен либо уже остановлен kill()'ом
+                          // (ориг.: hRxThread == 0; «завершился сам, но kill
+                          // ещё не звали» — НЕ idle, как и в оригинале)
 
-  void kill(void)  // ориг.: GetExitCodeThread + TerminateThread
-  {
-    uint32_t code = 0;
-    GetExitCodeThread((HANDLE)h, (LPDWORD)&code);
-    TerminateThread((HANDLE)h, code);
-    h = NULL;
-  }
+  void start(ThreadFn fn, void *param);  // запустить; повторный start до kill —
+                                         // защитно останавливает прежний поток
+  void requestStop(void);                // кооперативный сигнал остановки
+  bool stopRequested(void) const;        // поллинг из тела потока
+  void kill(void);                       // requestStop + ожидание завершения
+                                         // (ориг.: GetExitCodeThread+TerminateThread)
 
  private:
-  void *h;  // HANDLE, спрятанный от интерфейса
+  class Impl;   // платформенная реализация (Thread.cpp)
+  Impl *impl;   // std::thread + atomic stop + параметры входа
 };
 
 #endif  // THREAD_HPP

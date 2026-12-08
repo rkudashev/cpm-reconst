@@ -20,9 +20,10 @@
 
 Все реализованы одноимёнными `WORD CALLBACK I7565CPM_*` в `I7565CPM.cpp`.
 Колонка «§» — секция исходника: §1 контекст, §2 RX-поток, §3 экспорты,
-§4 ISR/очереди, §5 EDS; протокол разнесён по файлам: словарь —
-`ProtocolDefs.hpp`, записи — `ReqTable.hpp`, события — `EventHub.hpp`,
-ядро команды — `Protocol.hpp`.
+§4 ISR/очереди, §5 EDS; протокол разнесён по файлам (контракты — `*.hpp`,
+реализация — одноимённые `*.cpp`; шаблон Queue остался header-only):
+словарь — `ProtocolDefs`, записи — `ReqTable`, события — `EventHub`,
+ядро команды — `Protocol`.
 
 | Орд. | Функция | VA (оригинал) | § |
 |-----:|---------|---------------|---|
@@ -120,25 +121,25 @@
 | FUN_ | Размер | Роль в оригинале | В реконструкции |
 |------|-------:|------------------|-----------------|
 | FUN_180001000 | 8 | MFC-заглушка (аксессор модуля/theApp) | — (MFC не переносилось) |
-| FUN_180001010 | 634 | инициализация глобального состояния (PROCESS_ATTACH) | конструкторы `Protocol` (Protocol.hpp), `EventHub` (EventHub.hpp), `ReqTable` (ReqTable.hpp) |
-| FUN_180001290 | 990 | опрос записи ответа: Wait / '(' / доставка / таймаут | `Protocol::checkResponse` (Protocol.hpp) |
-| FUN_180001670 | 72 | остановка RX-потока | `ComPort::killRx` (ComPort.hpp) |
-| FUN_1800021e0 | 92 | инициализация EDS-дескриптора: `path[0x100]` без NUL, `size = 0` | `EdsInit` (Eds.hpp) |
-| FUN_180002240 | 329 | чтение EDS-файла в память (MFC `CFile`: Open/GetLength/Read + malloc) | `EdsLoadFile` (Eds.hpp) |
-| FUN_180002390 | 304 | поиск значения `[секция]`→`ключ` в EDS-файле | аналог — `EdsGetValue` (Eds.hpp) |
-| FUN_1800024c0 | 633 | разбор значения EDS: `$NODEID` (любой регистр), `N+$NODEID`, `0x…`/десятичное; 0 — ок, `0x33` — ошибка | аналог — `EdsParseValue` (Eds.hpp) |
-| FUN_180002740 | 100 | остановка потока EDS-конфигуратора | `EdsRunner::killThread` (Eds.hpp) |
+| FUN_180001010 | 634 | инициализация глобального состояния (PROCESS_ATTACH) | конструкторы `Protocol` (Protocol.cpp), `EventHub` (EventHub.cpp), `ReqTable` (ReqTable.cpp) |
+| FUN_180001290 | 990 | опрос записи ответа: Wait / '(' / доставка / таймаут | `Protocol::checkResponse` (Protocol.cpp) |
+| FUN_180001670 | 72 | остановка RX-потока | `ComPort::killRx` (ComPort.cpp) → `Thread::kill` (Thread.cpp); [отступление от оригинала] TerminateThread заменён кооперативной остановкой (requestStop+join) |
+| FUN_1800021e0 | 92 | инициализация EDS-дескриптора: `path[0x100]` без NUL, `size = 0` | `EdsInit` (Eds.cpp) |
+| FUN_180002240 | 329 | чтение EDS-файла в память (MFC `CFile`: Open/GetLength/Read + malloc) | `EdsLoadFile` (Eds.cpp) |
+| FUN_180002390 | 304 | поиск значения `[секция]`→`ключ` в EDS-файле | аналог — `EdsGetValue` (Eds.cpp) |
+| FUN_1800024c0 | 633 | разбор значения EDS: `$NODEID` (любой регистр), `N+$NODEID`, `0x…`/десятичное; 0 — ок, `0x33` — ошибка | аналог — `EdsParseValue` (Eds.cpp) |
+| FUN_180002740 | 100 | остановка потока EDS-конфигуратора | `EdsRunner::killThread` (Eds.cpp); остановка — кооперативная (см. FUN_180001670) |
 | FUN_1800027b0 | 51 | конструктор `CI7565CPMApp`: `CWinApp()`, `timeBeginPeriod(1)` (IAT 0x18000E1F0), `InitGlobals` | начало §11: `timeBeginPeriod` + `InitGlobals` в `DllMain` |
-| FUN_1800027f0 | 116 | запись в COM (`':'`-кадр) | `ComPort::write` (ComPort.hpp) |
-| FUN_180002870 | 113 | чтение из COM | `ComPort::read` (ComPort.hpp) |
-| FUN_1800028f0 | 71 | закрытие COM-порта | `ComPort::close` (ComPort.hpp) |
-| FUN_180002940 | 473 | открытие COM (921600 8N1) + SetCommState/Timeouts | `ComPort::open` (ComPort.hpp) |
+| FUN_1800027f0 | 116 | запись в COM (`':'`-кадр) | `ComPort::write` (ComPort.cpp) |
+| FUN_180002870 | 113 | чтение из COM | `ComPort::read` (ComPort.cpp) |
+| FUN_1800028f0 | 71 | закрытие COM-порта | `ComPort::close` (ComPort.cpp) |
+| FUN_180002940 | 473 | открытие COM (921600 8N1) + SetCommState/Timeouts | `ComPort::open` (ComPort.cpp) |
 | FUN_180002b20 | 3 | пустая функция (`ret`) | — |
-| FUN_180002b50 | 2179 | диспетчер кадров `':'` (статус/данные/события/сегменты) | `Protocol::onFrame`, `Protocol::onSdoReadSegment` (Protocol.hpp) + `EventHub::fire` (EventHub.hpp) |
-| FUN_1800033e0 | 270 | отмена незавершённого запроса (кадр `0x60`) | `Protocol::cancelRequest` (Protocol.hpp) |
-| FUN_1800034f0 | 165 | keep-alive `{':',1,0x40}` раз в 5 циклов | `Protocol::sendKeepAlive` (Protocol.hpp) |
+| FUN_180002b50 | 2179 | диспетчер кадров `':'` (статус/данные/события/сегменты) | `Protocol::onFrame`, `Protocol::onSdoReadSegment` (Protocol.cpp) + `EventHub::fire` (EventHub.cpp) |
+| FUN_1800033e0 | 270 | отмена незавершённого запроса (кадр `0x60`) | `Protocol::cancelRequest` (Protocol.cpp) |
+| FUN_1800034f0 | 165 | keep-alive `{':',1,0x40}` раз в 5 циклов | `Protocol::sendKeepAlive` (Protocol.cpp) |
 | FUN_1800035a0 | 922 | RX-поток: сборка кадров из потока байт + ISR-диспетчер | `RxThreadProc` §2 (тонкий цикл) + `Protocol::feed`/`tick`, `EventHub::fireIsr` |
-| FUN_180003940 | 80 | запуск RX-потока | `ComPort::startRx` (ComPort.hpp) |
+| FUN_180003940 | 80 | запуск RX-потока | `ComPort::startRx` (ComPort.cpp) → `std::thread` (Thread.cpp) |
 | FUN_18000abe0 | 2998 | тело EDS-конфигуратора ([1000]/[1005]/[1008+]→PDO) | `ConfigureFromEDS` §5 (см. `dis_eds.asm`) |
 | FUN_18000b7a0 | 90 | поток EDS-конфигуратора (берёт delay/timeout/path из `g_edsParam`) | `EdsThreadProc` §5 |
 | FUN_18000b800 | 107 | старт потока конфигуратора: `CreateThread(FUN_18000b7a0)`, `g_syncStatus[slot]='('` | async-ветка `EDS_Load` §5 |
@@ -156,16 +157,16 @@
 
 | В реконструкции | Где в оригинале |
 |-----------------|-----------------|
-| `put_le16/32`, `get_le16/32`, `buildFrame` (Protocol.hpp) | inline `mov`-последовательности сборки кадров |
-| `ReqTable::pdo`/`sdo` (ReqTable.hpp) | inline-формулы индексации `g_pdo`/`g_sdo` |
-| `markPending` + ядро команды `Protocol` (Protocol.hpp) | общий код всех экспортов; в оригинале размотан копиями внутри каждой (экспортные тела 450–700 Б) |
-| `EventHub::fire` (EventHub.hpp), `Protocol::onSdoReadSegment` (Protocol.hpp) | инлайн внутри `FUN_180002b50` (см. выше) |
+| `put_le16/32`, `get_le16/32`, `buildFrame` (Protocol.cpp) | inline `mov`-последовательности сборки кадров |
+| `ReqTable::pdo`/`sdo` (ReqTable.cpp) | inline-формулы индексации `g_pdo`/`g_sdo` |
+| `markPending` + ядро команды `Protocol` (Protocol.cpp) | общий код всех экспортов; в оригинале размотан копиями внутри каждой (экспортные тела 450–700 Б) |
+| `EventHub::fire` (EventHub.cpp), `Protocol::onSdoReadSegment` (Protocol.cpp) | инлайн внутри `FUN_180002b50` (см. выше) |
 | `EventHub::fireIsr` (EventHub.hpp) | инлайн в `FUN_1800035a0` |
-| `EdsInit` (Eds.hpp) | FUN_1800021e0 |
-| `EdsLoadFile` (Eds.hpp) | FUN_180002240 |
+| `EdsInit` (Eds.cpp) | FUN_1800021e0 |
+| `EdsLoadFile` (Eds.cpp) | FUN_180002240 |
 | `EdsGetValue` §10 | FUN_180002390 |
 | `EdsParseValue` §10 | FUN_1800024c0 |
-| `EdsInstallPdo` (Eds.hpp) | инлайн внутри `FUN_18000abe0` (тело 2998 Б покрывает [1000]/[1005]/[1014] и оба PDO-цикла) |
+| `EdsInstallPdo` (I7565CPM.cpp) | инлайн внутри `FUN_18000abe0` (тело 2998 Б покрывает [1000]/[1005]/[1014] и оба PDO-цикла) |
 
 ## 4. Остаток образа: CRT/MFC-обвязка (~120 функций)
 

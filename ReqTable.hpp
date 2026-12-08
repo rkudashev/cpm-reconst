@@ -7,14 +7,14 @@
 // REQ_REC — ключевое понятие DLL: одна запись = один отправленный запрос,
 // по которому RX-поток кладёт ответ, а ядро команды его дожидается.
 // Жизненный цикл записи (кто что с ней делает):
-//   markPending ........... пометить «в полёте»      (Protocol.hpp, ядро команды)
+//   markPending ........... пометить «в полёте»      (Protocol.cpp, ядро команды)
 //   Protocol::onFrame / onSdoReadSegment ... положить ответ (приём)
 //   Protocol::cancelRequest ........... сбросить      (отмена)
 //   Protocol::checkResponse ........... выбрать результат (один вызов = один шаг)
-// Таблицы записей — class ReqTable ниже: pdo (node-классы) и sdo (COB-ID-каналы).
+// Таблицы записей — class ReqTable ниже: pdo (node-классы) и sdo (COB-ID-каналы);
+// реализация — ReqTable.cpp.
 
 #include <stdint.h>
-#include <stdlib.h>          // calloc/free
 #include "ProtocolDefs.hpp"  // DEV_EMPTY
 
 #pragma pack(push, 1)
@@ -22,7 +22,7 @@
 // Запись ожидания ответа (24 байта).
 //
 //   свободна: flag=REC_FREE, status=DEV_EMPTY, buf=NULL
-//        │  markPending: flag=REC_PENDING, t0=GetTickCount()          (Protocol.hpp)
+//        │  markPending: flag=REC_PENDING, t0=GetTickCount()          (Protocol.cpp)
 //        ▼
 //   в полёте: flag=REC_PENDING ◄────── RX-поток: Protocol::onFrame / onSdoReadSegment
 //        │           │   status = p[3] кадра; при данных ещё
@@ -72,67 +72,16 @@ inline constexpr int SDO_REC_COUNT =
 // класса — поведение сохранено как есть.
 class ReqTable {
  public:
-  ReqTable()
-      : pdoTbl((REQ_REC *)calloc(PDO_REC_COUNT, sizeof(REQ_REC))),
-        sdoTbl((REQ_REC *)calloc(SDO_REC_COUNT, sizeof(REQ_REC))) {
-    // [оригинал CtxCreate] у свободной записи flag=0, status=DEV_EMPTY
-    // (0xFF), buf=NULL; остальные поля — нули от calloc.
-    for (int c = 0; pdoTbl && c < PDO_REC_COUNT; c++) {
-      pdoTbl[c].flag = REC_FREE;
-      pdoTbl[c].status = DEV_EMPTY;
-      pdoTbl[c].buf = NULL;
-    }
-    for (int c = 0; sdoTbl && c < SDO_REC_COUNT; c++) {
-      sdoTbl[c].flag = REC_FREE;
-      sdoTbl[c].status = DEV_EMPTY;
-      sdoTbl[c].buf = NULL;
-    }
-  }
-  ~ReqTable() {
-    // [оригинал CtxDestroy] буферы записей здесь не освобождаются —
-    // только таблицы (квирк: уничтожение контекста без Shutdown теряет
-    // непринятые buf — поведение оригинала).
-    free(pdoTbl);
-    free(sdoTbl);
-  }
+  ReqTable();   // calloc обеих таблиц + инициализация «свободна» (ориг. CtxCreate)
+  ~ReqTable();  // освобождает только таблицы, НЕ buf записей (квирк оригинала)
 
-  bool ok(void) const {
-    return pdoTbl != NULL && sdoTbl != NULL;
-  }
+  bool ok(void) const;  // обе таблицы аллоцированы
 
-  REQ_REC *pdo(uint16_t cmd, uint16_t id) {
-    return &pdoTbl[cmd * 128 + (id & 0xFFFF)];
-  }
-  REQ_REC *sdo(uint16_t cmd, uint16_t id) {
-    return &sdoTbl[2047 * (cmd - 0x30) + (id & 0xFFFF)];
-  }
+  REQ_REC *pdo(uint16_t cmd, uint16_t id);  // формула cmd*128+id
+  REQ_REC *sdo(uint16_t cmd, uint16_t id);  // формула 2047*(cmd-0x30)+id
 
   // Полный сброс обеих таблиц — бывший цикл I7565CPM_ShutdownMaster.
-  void resetAll(void) {
-    for (int c = 0; c < PDO_REC_COUNT; c++) {
-      REQ_REC *r = &pdoTbl[c];
-      r->flag = REC_FREE;
-      r->status = DEV_EMPTY;
-      r->len = 0;
-
-      if (r->buf) {
-        free(r->buf);
-        r->buf = NULL;
-      }
-    }
-
-    for (int c = 0; c < SDO_REC_COUNT; c++) {
-      REQ_REC *r = &sdoTbl[c];
-      r->flag = REC_FREE;
-      r->status = DEV_EMPTY;
-      r->len = 0;
-
-      if (r->buf) {
-        free(r->buf);
-        r->buf = NULL;
-      }
-    }
-  }
+  void resetAll(void);
 
  private:
   REQ_REC *pdoTbl;

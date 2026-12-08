@@ -10,7 +10,9 @@
 //  MFC (CWinApp/CString/CFile); здесь чистый Win32 — поведение сохранено.
 //
 //  Структура кода:
-//    Protocol.hpp — протокол: кодек кадров, записи, события, ядро команды
+//    Protocol.hpp/.cpp — протокол: кодек кадров, записи, события, ядро команды
+//      (реализации ядра разнесены ещё по Sys/Thread/ProtocolDefs/ReqTable/
+//       EventHub/ComPort/Eds .cpp; *.hpp — только контракты)
 //    §1  Контекст мастера (CPM_CTX = ComPort + Protocol + EdsRunner)
 //    §2  RX-поток (байты -> Protocol::feed, тик -> Protocol::tick)
 //    §3  Экспортируемые функции API
@@ -21,7 +23,7 @@
 //*****************************************************************************
 //
 //  Протокол COM-порта (формат кадров, рукопожатие, коды статусов) —
-//  в шапке Protocol.hpp; полная документация — docs/protocol.md.
+//  в шапке ProtocolDefs.hpp; полная документация — docs/protocol.md.
 //
 //*****************************************************************************
 
@@ -31,8 +33,9 @@
 #include <stdlib.h>  // malloc/free/wcstombs_s (CRT)
 #include <stdio.h>   // sprintf/fopen (.seg-файлы)
 
-// [рефакторинг] windows.h напрямую не включается: транспорт — ComPort.hpp,
-// потоки — Thread.hpp (внутри ComPort.hpp), время — Sys.hpp, точка входа — WinDll.cpp
+// [рефакторинг] windows.h напрямую не включается: транспорт — ComPort,
+// потоки — Thread, время — Sys.hpp, точка входа — WinDll.cpp. Все *.hpp —
+// только контракты; windows.h остался в реализациях (Sys/Thread/ComPort/Eds .cpp).
 #include "I7565CPM.h"
 #include "Protocol.hpp"  // протокол: кодек + записи + события + ядро команды
 #include "Eds.hpp"  // парсер EDS-файла + EdsRunner
@@ -66,7 +69,7 @@ static CPM_CTX *CtxCreate(void);
 static void CtxDestroy(CPM_CTX *ctx);
 
 static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port);
-static uint32_t EdsThreadProc(void *param);  // ThreadFn: адаптацию делает Thread.hpp (x64)
+static uint32_t EdsThreadProc(void *param);  // ThreadFn: конвенцию вызова подбирает Thread.cpp
 
 // Инициализацию состояния выполняют конструкторы: nodeId=0xFF и
 // funcTimeout=1000 — Protocol, таблицы записей — ReqTable, события и
@@ -86,7 +89,7 @@ static CPM_CTX *CtxCreate(void) {
 static void CtxDestroy(CPM_CTX *ctx) {
   if (ctx == NULL)
     return;
-  if (ctx->com.portNo != 0) {  // порт привязан — закрыть
+  if (ctx->com.port() != 0) {  // порт привязан — закрыть
     ctx->com.killRx();
     ctx->eds.killThread();
     ctx->com.close();
@@ -115,14 +118,19 @@ static uint16_t CheckMaster(CPM_CTX *ctx, uint8_t *pNode) {
 // (Protocol::tick, каждое 5-е обращение). Состояние фреймера — внутри
 // Protocol; при каждом старте потока сбрасывается resetRx() (в оригинале
 // acc/state были локальными переменными потока).
-static uint32_t RxThreadProc(
-    void *param)  // ThreadFn: адаптацию к LPTHREAD_START_ROUTINE делает Thread.hpp (x64)
-{
+static uint32_t RxThreadProc(void *param) {
   CPM_CTX *ctx = (CPM_CTX *)param;  // [рефакторинг] контекст вместо &portNo
   uint8_t rbuf[512];
   uint16_t n;
 
   for (;;) {
+    // [отступление от оригинала] кооперативная остановка: TerminateThread
+    // оригинала (KillRxThread) убивал поток в произвольной точке — сейчас
+    // тело само выходит, killRx() дожидается выхода (до ~1 мс: шаг цикла
+    // ограничен MsSleep(1) внизу).
+    if (ctx->com.rxStopRequested())
+      return 0;
+
     if (ctx->com.read(&n, rbuf) == 0)
       ctx->proto.feed(rbuf, n);
     else
@@ -171,7 +179,7 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
   uint16_t result;
   REQ_REC *rec;
 
-  if (ctx->com.portNo != 0) {  // [рефакторинг] порт открыт (оригинал: slot < 8, 8 = закрыт)
+  if (ctx->com.port() != 0) {  // [рефакторинг] порт открыт (оригинал: slot < 8, 8 = закрыт)
     if (ctx->proto.nodeId != DEV_EMPTY)
       return CPM_NoError;  // уже инициализирован — сразу 0 (0x18000bc62)
     // порт открыт, но мастер ещё не инициализирован (предыдущий вызов был
@@ -289,10 +297,13 @@ uint16_t CALLBACK I7565CPM_ShutdownMaster(CPM_CTX *ctx, uint8_t ComPort) {
   if (w != 0)
     return w;  // [оригинал 0x180003bb0] 39 либо 38
 
+  // [отступление от оригинала] killRx теперь ДОЖИДАЕТСЯ выхода RX-потока
+  // (оригинал: TerminateThread в произвольной точке — поток мог писать в
+  // очереди параллельно со сбросом ниже). После killRx() сброс безопасен.
   ctx->com.killRx();
   ctx->proto.nodeId = DEV_EMPTY;
 
-  ctx->proto.req.resetAll();  // очистить все записи ожидания (граница pdo — см. Protocol.hpp)
+  ctx->proto.req.resetAll();  // очистить все записи ожидания (граница pdo — см. ReqTable.hpp)
   ctx->proto.hub.resetForShutdown();  // события 0..2 и очереди, кроме qBoot — [protocol.md §8 п.3]
 
   ctx->com.close();
@@ -1782,7 +1793,7 @@ static uint16_t PopEventPort(CPM_CTX *ctx, uint8_t *ComPort) {
   // сканировалась по нему (если порт того слота уже закрыт — CPM_DataEmpty).
   // У контекста одна очередь и один порт: событие всегда принадлежит
   // текущей привязке, возвращаем portNo напрямую.
-  *ComPort = ctx->com.portNo;
+  *ComPort = ctx->com.port();
   return CPM_NoError;
 }
 
@@ -2075,6 +2086,13 @@ static int EdsInstallPdo(CPM_CTX *ctx, uint8_t port, uint8_t node, uint16_t base
 }
 
 // Фоновая настройка по EDS-файлу (оригинал FUN_18000ABE0 / 18000B7A0 / B800)
+// [отступление от оригинала] кооперативная остановка: TerminateThread
+// (KillSyncThread) убивал поток в произвольной точке, в т.ч. посреди
+// WriteFile очередного PDO. Теперь тело само выходит между шагами (стоп-флаг
+// ставит EdsRunner::killThread); статус здесь не трогается — killThread
+// обнулит его после join, наблюдаемый результат тот же. Выход по остановке —
+// после текущего шага, т.е. killThread ждёт не дольше одного блокирующего
+// API-вызова (ограничен funcTimeout).
 static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port) {
   EDS_PARAM *edsParam = &ctx->eds.param;
   EDS_FILE eds;
@@ -2097,6 +2115,11 @@ static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port) {
     return result;
   }
 
+  if (ctx->eds.thread.stopRequested()) {
+    free(eds.data);
+    return 0;
+  }
+
   if (EdsGetValue(&eds, "[1000]", "DefaultValue", valueBuf) == 0) {
     ctx->eds.status = 0x33;
     return 0x33;
@@ -2105,6 +2128,10 @@ static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port) {
   I7565CPM_NMTChangeState(ctx, port, edsParam->node, 1, 1);  // запустить узел
 
   // [1005] SYNC COB-ID — обязательна; значение не разобрано -> 0x33, стоп
+  if (ctx->eds.thread.stopRequested()) {
+    free(eds.data);
+    return 0;
+  }
   if (EdsGetValue(&eds, "[1005]", "DefaultValue", valueBuf) != 0) {
     uint32_t val = 0;
     if (EdsParseValue(&eds, valueBuf, &val) != 0) {
@@ -2119,6 +2146,10 @@ static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port) {
   }
 
   // [1014] EMCY COB-ID — необязательна, значение 1..0x7FF
+  if (ctx->eds.thread.stopRequested()) {
+    free(eds.data);
+    return 0;
+  }
   if (EdsGetValue(&eds, "[1014]", "DefaultValue", valueBuf) != 0) {
     uint32_t val = 0;
     if (EdsParseValue(&eds, valueBuf, &val) != 0) {
@@ -2134,12 +2165,22 @@ static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port) {
     }
   }
 
-  for (i = 0; i < 0x200; i++)  // RPDO: [1400+i]; первая отсутствующая [sub1] — конец списка
+  for (i = 0; i < 0x200; i++) {  // RPDO: [1400+i]; первая отсутствующая [sub1] — конец списка
+    if (ctx->eds.thread.stopRequested()) {
+      free(eds.data);
+      return 0;
+    }
     if (EdsInstallPdo(ctx, port, edsParam->node, 0x1400 + i, (uint16_t)(i + 1), 0, &eds))
       break;
-  for (i = 0; i < 0x200; i++)  // TPDO: [1800+i] — то же
+  }
+  for (i = 0; i < 0x200; i++) {  // TPDO: [1800+i] — то же
+    if (ctx->eds.thread.stopRequested()) {
+      free(eds.data);
+      return 0;
+    }
     if (EdsInstallPdo(ctx, port, edsParam->node, 0x1800 + i, (uint16_t)(i + 1), 1, &eds))
       break;
+  }
 
   free(eds.data);  // (в оригинале утечка — данные не освобождались)
   ctx->eds.status = 0;
@@ -2147,10 +2188,9 @@ static uint16_t ConfigureFromEDS(CPM_CTX *ctx, uint8_t port) {
 }
 
 // поток настройки по EDS (оригинал FUN_18000B7A0)
-static uint32_t EdsThreadProc(void *param)  // ThreadFn: адаптацию делает Thread.hpp (x64)
-{
+static uint32_t EdsThreadProc(void *param) {
   CPM_CTX *ctx = (CPM_CTX *)param;  // [рефакторинг] контекст вместо &PORT_ENTRY
-  ConfigureFromEDS(ctx, ctx->com.portNo);
+  ConfigureFromEDS(ctx, ctx->com.port());
   return 0;
 }
 

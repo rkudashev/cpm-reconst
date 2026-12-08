@@ -10,11 +10,11 @@
 // EventHub::fire (разложить по очередям); Protocol::tick каждые 5 тиков
 // дёргает fireIsr по непустым очередям; экспорты I7565CPM.cpp вынимают
 // события геттерами Get*Node/Get*Data.
+// Реализация — EventHub.cpp; в заголовке только контракты (и шаблон
+// fireIsr — он инстанцируется по типу очереди на месте вызова).
 
 #include <stdint.h>
-#include <string.h>          // memset
-#include "ProtocolDefs.hpp"  // DEV_EMPTY, get_le16
-#include "Queue.hpp"         // кольцевые очереди событий
+#include "Queue.hpp"  // кольцевые очереди событий
 
 #pragma pack(push, 1)
 
@@ -80,83 +80,14 @@ typedef struct {
 // Асинхронные события одного контекста.
 class EventHub {
  public:
-  EventHub() {
-    // [оригинал CtxInit] таблица ISR и записи событий обнуляются, затем
-    // у свободной записи события status = 0xFF, а не 0: иначе checkResponse
-    // для 0x41/0x42 (и для чужой записи evt[9] у BootUp) сразу видит
-    // «доставленный» статус 0 — ResponseMasterSDO/PDO не ждали
-    // подтверждения, а MasterSendBootupMsg после ошибки записи возвращал 0.
-    memset(isr, 0, sizeof(isr));
-    memset(evt, 0, sizeof(evt));
-    for (int i = 0; i < (int)(sizeof(evt) / sizeof(evt[0])); i++)
-      evt[i].status = DEV_EMPTY;
-  }
+  EventHub();  // ISR/evt обнулены, у свободной записи status=0xFF (ориг. CtxInit)
 
   // Сброс при Shutdown: события 0..2 и очереди, КРОМЕ qBoot (счётчики
   // BootUp переживают Shutdown — [protocol.md §8 п.3], квирк оригинала).
-  void resetForShutdown(void) {
-    for (int s = 0; s < 3; s++) {
-      evt[s].flag = REC_FREE;
-      evt[s].status = DEV_EMPTY;
-      evt[s].data = 0;
-    }
-
-    qEmcy.clear();
-    qNmt.clear();
-    qRsdo.clear();
-    qWsdo.clear();
-    qRpdo.clear();
-    qXpdo.clear();
-  }
+  void resetForShutdown(void);
 
   // Разложить поля события по очередям — бывш. FireEvent.
-  void fire(uint8_t mask, const uint8_t *p) {
-    uint16_t off = 4;  // [оригинал] поля после p[3]=маска
-    if (mask & EVTM_BOOTUP) {
-      QBOOT e;
-      e.node = p[off];
-      off += 1;
-      qBoot.push(e);
-    }
-    if (mask & EVTM_EMCY) {  // 9 байт как есть (квирк геттера)
-      QEMCY e;
-      memcpy(e.b, p + off, 9);
-      off += 9;
-      qEmcy.push(e);
-    }
-    if (mask & EVTM_NMTERR) {
-      QNMT e;
-      memcpy(&e.node, p + off, 2);
-      off += 2;
-      qNmt.push(e);
-    }
-    if (mask & EVTM_READSDO) {
-      QRSDO e;
-      e.index = get_le16(p, off + 1);  // кадр: [pad][idx16][sub] — pad пропускается
-      e.sub = p[off + 3];
-      off += 4;
-      qRsdo.push(e);
-    }
-    if (mask & EVTM_WRITESDO) {
-      QWSDO e;
-      memcpy(&e.len, p + off, p[off] + 1);
-      off = (uint16_t)(off + p[off] + 1);
-      qWsdo.push(e);
-    }
-    if (mask & EVTM_REMOTEPDO) {
-      QRPDO e;
-      memcpy(&e.cobid, p + off, 2);
-      off += 2;
-      qRpdo.push(e);
-    }
-    if (mask & EVTM_RXPDO) {
-      QXPDO e;
-      memcpy(&e.cobid, p + off, 2);
-      e.len = p[off + 2];
-      memcpy(e.d, p + off + 3, p[off + 2]);
-      qXpdo.push(e);
-    }
-  }
+  void fire(uint8_t mask, const uint8_t *p);
 
   // Вызвать ISR группы, если её очередь непуста (порядок — в Protocol::tick).
   template <typename T>

@@ -60,11 +60,8 @@ enum {
 //-------------------------------------------------------------------------
 struct WaitMode {
   uint8_t v;
-  WaitMode(uint8_t b = 0) : v(b) {
-  }
-  operator uint8_t() const {
-    return v;
-  }
+  WaitMode(uint8_t b = 0);  // неявно из BYTE: экспорты передают BlockMode как есть
+  operator uint8_t() const;
 };
 
 //-------------------------------------------------------------------------
@@ -125,13 +122,10 @@ enum CpmCmd : uint8_t {
   CMD_MASTER_BOOTUP = 0x49     // посылка boot-up мастера
 };
 
-// Диапазоны классов (границы веток checkResponse / RX-диспетчера)
-static inline bool isPdoClass(uint16_t cmd) {
-  return (uint16_t)(cmd - 1) < 0x2A;
-}  // 1..0x2A
-static inline bool isSdoChannel(uint16_t cmd) {
-  return (uint16_t)(cmd - 0x30) < 0x0B;
-}  // 0x30..0x3A
+// Диапазоны классов (границы веток checkResponse / RX-диспетчера) —
+// реализация в ProtocolDefs.cpp
+bool isPdoClass(uint16_t cmd);  // 1..0x2A
+bool isSdoChannel(uint16_t cmd);  // 0x30..0x3A
 
 //-------------------------------------------------------------------------
 // Биты маски в кадре события CMD_MASTER_EVENT (байт p[3]). Каждому биту
@@ -152,23 +146,11 @@ enum EvtMask : uint8_t {
 //-------------------------------------------------------------------------
 // Порядок байтов: поля кадров little-endian (в ответах SDO-чтения индекс
 // идёт big-endian, но его читают напрямую байтами, не этими хелперами).
+// Реализация в ProtocolDefs.cpp.
 //-------------------------------------------------------------------------
-static inline void put_le16(uint8_t *p, int off, uint16_t v) {
-  p[off] = (uint8_t)v;
-  p[off + 1] = (uint8_t)(v >> 8);
-}
-static inline void put_le32(uint8_t *p, int off, uint32_t v) {
-  p[off] = (uint8_t)v;
-  p[off + 1] = (uint8_t)(v >> 8);
-  p[off + 2] = (uint8_t)(v >> 16);
-  p[off + 3] = (uint8_t)(v >> 24);
-}
-static inline uint16_t get_le16(const uint8_t *p, int off) {
-  return (uint16_t)(p[off] | (p[off + 1] << 8));
-}
-static inline uint32_t get_le32(const uint8_t *p, int off) {
-  return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) | ((uint32_t)p[off + 2] << 16) |
-         ((uint32_t)p[off + 3] << 24);
-}
+void put_le16(uint8_t *p, int off, uint16_t v);
+void put_le32(uint8_t *p, int off, uint32_t v);
+uint16_t get_le16(const uint8_t *p, int off);
+uint32_t get_le32(const uint8_t *p, int off);
 
 #endif  // PROTOCOLDEFS_HPP

@@ -6,9 +6,17 @@
 
 #include <stdint.h>  // uint8_t/uint16_t/uint32_t: заголовок больше не требует windows.h
 
+// Конвенция вызова экспортов: на x64 соглашение одно — CALLBACK пуст
+// (windows.h не требуется); на 32-битной Windows экспорты Win32-DLL —
+// __stdcall (классика WinAPI, как в 32-битном драйвере), поэтому там
+// CALLBACK раскрывается в __stdcall.
 #ifndef CALLBACK
-#define CALLBACK  // заголовок самодостаточен: на x64 соглашение вызова одно,
-#endif            // windows.h не требуется (на x86 CALLBACK был __stdcall)
+#if defined(_WIN32) && !defined(_WIN64)
+#define CALLBACK __stdcall
+#else
+#define CALLBACK
+#endif
+#endif
 
 #ifdef __cplusplus
 extern "C" {
