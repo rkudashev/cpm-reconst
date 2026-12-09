@@ -108,6 +108,13 @@ static uint16_t CheckMaster(CPM_CTX *ctx, uint8_t *pNode) {
     *pNode = ctx->proto.nodeId;
   return CPM_NoError;
 }
+
+// Общий пролог экспортов: порт привязан И мастер инициализирован.
+// Обе проверки оригинала возвращали один и тот же код CPM_MasterNotInit (7),
+// поэтому сливаются в одну без изменения поведения.
+static bool CtxReady(CPM_CTX *ctx, uint8_t *pNode) {
+  return ctx->com.port() != 0 && CheckMaster(ctx, pNode) == CPM_NoError;
+}
 // §2 удалён: RX-поток целиком переехал в Protocol (startRx/stopRx/runRx);
 // точки старта/остановки — InitMaster/ShutdownMaster (§3) и CtxDestroy (§1).
 
@@ -155,7 +162,9 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
     // non-block либо не дождался ответа): дождаться висящего запроса, ничего
     // не посылая и не трогая RX-поток (0x18000bc7a..0x18000bd14)
     rec = ctx->proto.req.pdo(CMD_INIT_MASTER, Node);
-    if (rec->flag == REC_PENDING) {
+    if (rec->flag == REC_PENDING) {  // [особенность оригинала] цикл не waitResponse:
+                                     // доставка со статусом '(' возвращается сразу,
+                                     // non-block Wait выходит после Sleep(1)
       for (;;) {
         result = ctx->proto.checkResponse(CMD_INIT_MASTER, Node, &status, &rlen, rdata);
         if (result == CPM_NoError) {
@@ -186,16 +195,14 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
 
   // ASCII-рукопожатие: "$00M\0" -> ответ должен начинаться с "!007565CPM"
   {
-    uint8_t req[5] = {'$', '0', '0', 'M', 0x00};
     uint8_t rb[512];
     uint16_t rn;
     uint16_t tryN;
-    if (ctx->com.write(5, req) != 0)
+    if (ctx->com.write(5, "$00M") != 0)  // 4 символа + NUL
       return CPM_ComPortErr;
     Sys::MsSleep(10);
     for (tryN = 0; tryN < 10; tryN++) {
-      if (ctx->com.read(&rn, rb) == 0 && rb[0] == '!' && rb[1] == '0' && rb[2] == '0' && rb[3] == '7' && rb[4] == '5' &&
-          rb[5] == '6' && rb[6] == '5' && rb[7] == 'C' && rb[8] == 'P' && rb[9] == 'M')
+      if (ctx->com.read(&rn, rb) == 0 && strncmp((const char *)rb, "!007565CPM", 10) == 0)
         break;
       Sys::MsSleep(5);
     }
@@ -219,26 +226,14 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
   if (!BlockMode)
     return CPM_Processing;  // 41 (0x18000be9c)
 
-  for (;;) {
-    result = ctx->proto.checkResponse(CMD_INIT_MASTER, Node, &status, &rlen, rdata);
-    if (result == CPM_NoError) {
-      if (status == 0)
-        break;
-      if (status != DEV_PROCESSING)
-        return status;
-    } else if (result == CPM_Processing) {
-      uint16_t c = ctx->proto.cancelRequest(CMD_INIT_MASTER, Node);
-      if (c != 0)
-        return c;
-      Sys::MsSleep(1);
-      continue;
-    } else if (result != CPM_Wait) {
-      return result;
-    }
-    Sys::MsSleep(1);
-  }
-  ctx->proto.nodeId = Node;
-  return status;  // 0 (0x18000be97)
+  // блок-цикл оригинала = стандартный waitResponse: блок-режим, '(' продолжает
+  // ожидание, доставленный ошибочный статус возвращается без записи node-id
+  result = ctx->proto.waitResponse(CMD_INIT_MASTER, Node, BlockMode, &status, &rlen, rdata);
+  if (result != 0)
+    return result;
+  if (status == 0)
+    ctx->proto.nodeId = Node;
+  return status;  // 0 (0x18000be97) либо доставленный ошибочный статус
 }
 
 //*****************************************************************************
@@ -246,12 +241,10 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
 // Команда {':',1,0x03}; при успехе полностью освобождает слот.
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_ShutdownMaster(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t tx[3];
   uint16_t w, n;
 
-  if (CheckMaster(ctx, NULL) != 0)
+  if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
 
   n = buildFrame(tx, SHUTDOWN_TAG, 0, 0, NULL, 0);  // ':', 1, SHUTDOWN_TAG
@@ -280,13 +273,9 @@ uint16_t CALLBACK I7565CPM_ShutdownMaster(CPM_CTX *ctx) {
 // возвращает CPM_Timeout (35), не ожидая таймаута.
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_MasterSendBootupMsg(CPM_CTX *ctx, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node;
-  uint16_t result;
-
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   return ctx->proto.cmdVoid(CMD_MASTER_BOOTUP, node, 0, NULL, 0, ctx->proto.req.pdo(CMD_MASTER_BOOTUP, node), BlockMode,
                             false);
 }
@@ -297,50 +286,31 @@ uint16_t CALLBACK I7565CPM_MasterSendBootupMsg(CPM_CTX *ctx, uint8_t BlockMode) 
 // запрос); TX id = 0, но запись адресуется node-id мастера.
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetCANStatus(CPM_CTX *ctx, uint8_t *bStatus) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
-  uint8_t node, status;
+  uint8_t node, tx[4], status;
   uint32_t rlen;
-  uint16_t result;
+  uint16_t result, n;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
+  n = buildFrame(tx, CMD_GET_CAN_STATUS, 0, 1, NULL, 0);
+  result = ctx->proto.sendMarked(tx, n, CMD_GET_CAN_STATUS, node, ctx->proto.req.pdo(CMD_GET_CAN_STATUS, node), false);
+  if (result != 0)
     return result;
-
-  {
-    uint8_t tx[4];
-    uint16_t n = buildFrame(tx, CMD_GET_CAN_STATUS, 0, 1, NULL, 0);
-    result = ctx->proto.sendMarked(tx, n, CMD_GET_CAN_STATUS, node, ctx->proto.req.pdo(CMD_GET_CAN_STATUS, node), false);
-    if (result != 0)
-      return result;
-  }
-
-  for (;;) {
-    result = ctx->proto.checkResponse(CMD_GET_CAN_STATUS, node, &status, &rlen, bStatus);
-    if (result == CPM_NoError) {
-      if (status != DEV_PROCESSING)
-        return status;  // [оригинал 0x180003b0f] байт статуса устройства
-    } else if (result == CPM_Processing) {
-      uint16_t c = ctx->proto.cancelRequest(CMD_GET_CAN_STATUS, node);
-      if (c != 0)
-        return c;
-    } else if (result != CPM_Wait) {
-      return result;
-    }
-    Sys::MsSleep(1);
-  }
+  // блок-цикл оригинала = стандартный waitResponse: функция всегда блокирующая
+  // (параметра BlockMode нет), '(' продолжает ожидание
+  result = ctx->proto.waitResponse(CMD_GET_CAN_STATUS, node, WaitMode(1), &status, &rlen, bStatus);
+  if (result != 0)
+    return result;
+  return status;  // [оригинал 0x180003b0f] байт статуса устройства
 }
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_SetMasterMode
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SetMasterMode(CPM_CTX *ctx, uint8_t Mode, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node;
-  uint16_t result;
-
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   // TX без байта узла: {':',2,0x06,Mode} (запись ожидания — по node)
   return ctx->proto.cmdVoid(CMD_SET_MASTER_MODE, node, 0, &Mode, 1, ctx->proto.req.pdo(CMD_SET_MASTER_MODE, node), BlockMode,
                             false);
@@ -351,14 +321,12 @@ uint16_t CALLBACK I7565CPM_SetMasterMode(CPM_CTX *ctx, uint8_t Mode, uint8_t Blo
 // *Mode <- data[0] при статусе 0
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetMasterMode(CPM_CTX *ctx, uint8_t *Mode, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   // TX без байта узла: {':',1,0x07}
   result = ctx->proto.cmdData(CMD_GET_MASTER_MODE, node, 0, NULL, 0, ctx->proto.req.pdo(CMD_GET_MASTER_MODE, node),
                               BlockMode, false, rdata, &rlen, &status);
@@ -374,14 +342,12 @@ uint16_t CALLBACK I7565CPM_GetMasterMode(CPM_CTX *ctx, uint8_t *Mode, uint8_t Bl
 // *Fir_Ver <- LE16(data[0..1]) при статусе 0
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetFirmwareVersion(CPM_CTX *ctx, uint16_t *Fir_Ver, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   // TX без байта узла: {':',1,0x05}
   result = ctx->proto.cmdData(CMD_GET_FIRMWARE_VER, node, 0, NULL, 0, ctx->proto.req.pdo(CMD_GET_FIRMWARE_VER, node),
                               BlockMode, false, rdata, &rlen, &status);
@@ -416,30 +382,30 @@ static void ClearNodeRecords(CPM_CTX *ctx, uint8_t node) {
 // Driver Version: 2.00  Function: I7565CPM_AddNode
 // [семантика оригинала, из asm 0x4650] pre-check (flag==1): доставка ->
 // возвращается БАЙТ СТАТУСА; Processing -> отмена, при успехе -> CPM_Wait(40);
-// Wait+non-block -> 40. Отправка: ComWrite/отмена пробрасываются;
-// non-block -> CPM_Processing (41); block-цикл: доставка со статусом '('
-// продолжает ожидание, иначе возвращается статус.
+// Wait+non-block -> 40. Отправка: ComWrite/отмена пробрасываются (sendMarked);
+// non-block -> CPM_Processing (41); block — стандартный waitResponse:
+// доставка со статусом '(' продолжает ожидание, иначе возвращается статус.
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_AddNode(CPM_CTX *ctx, uint8_t Node, uint8_t AddMode, uint16_t DelayTime, uint16_t ResTimeout,
                                    uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
-  uint8_t node, status, params[5], rdata[1100];
+  uint8_t node, status, params[5], rdata[1100], tx[16];
   uint32_t rlen;
-  uint16_t result, c;
+  uint16_t result, n;
   REQ_REC *rec;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   rec = ctx->proto.req.pdo(CMD_ADD_NODE, Node);
 
   if (rec->flag == REC_PENDING) {
+    // [семантика оригинала] Processing -> отмена, при успехе -> CPM_Wait(40)
+    // СРАЗУ, не продолжая опрос (поэтому цикл не waitResponse)
     for (;;) {
       result = ctx->proto.checkResponse(CMD_ADD_NODE, Node, &status, &rlen, rdata);
       if (result == CPM_NoError)
         return status;  // доставка -> байт статуса
       if (result == CPM_Processing) {
-        c = ctx->proto.cancelRequest(CMD_ADD_NODE, Node);
+        uint16_t c = ctx->proto.cancelRequest(CMD_ADD_NODE, Node);
         if (c != 0)
           return c;
         return CPM_Wait;  // отмена успешна -> 40
@@ -455,36 +421,16 @@ uint16_t CALLBACK I7565CPM_AddNode(CPM_CTX *ctx, uint8_t Node, uint8_t AddMode, 
   params[0] = AddMode;
   put_le16(params, 1, DelayTime);
   put_le16(params, 3, ResTimeout);
-  {
-    uint8_t tx[16];
-    uint16_t n;
-    n = buildFrame(tx, CMD_ADD_NODE, Node, 1, params, 5);
-    markPending(rec);
-    result = ctx->com.write(n, tx);
-    if (result != 0)
-      return result;
-    c = ctx->proto.cancelRequest(CMD_ADD_NODE, Node);
-    if (c != 0)
-      return c;
-    if (!BlockMode)
-      return CPM_Processing;  // 41
-  }
-  for (;;) {
-    result = ctx->proto.checkResponse(CMD_ADD_NODE, Node, &status, &rlen, rdata);
-    if (result == CPM_NoError) {
-      if (status != DEV_PROCESSING)
-        return status;
-    } else if (result == CPM_Processing) {
-      c = ctx->proto.cancelRequest(CMD_ADD_NODE, Node);
-      if (c != 0)
-        return c;
-      Sys::MsSleep(1);
-      continue;
-    } else if (result != CPM_Wait) {
-      return result;
-    }
-    Sys::MsSleep(1);
-  }
+  n = buildFrame(tx, CMD_ADD_NODE, Node, 1, params, 5);
+  result = ctx->proto.sendMarked(tx, n, CMD_ADD_NODE, Node, rec, false);
+  if (result != 0)
+    return result;
+  if (!BlockMode)
+    return CPM_Processing;  // 41
+  result = ctx->proto.waitResponse(CMD_ADD_NODE, Node, BlockMode, &status, &rlen, rdata);
+  if (result != 0)
+    return result;
+  return status;
 }
 
 //*****************************************************************************
@@ -496,8 +442,8 @@ static uint16_t RemoveNodeImpl(CPM_CTX *ctx, uint8_t Node, uint8_t BlockMode, ui
   uint32_t len;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;  // готовность проверяет impl — обёртки без своих проверок
   result = ctx->proto.cmdData(cmd, Node, 1, NULL, 0, ctx->proto.req.pdo(cmd, Node), BlockMode, false, data, &len, &status);
   if (result == 0) {  // доставка: очистить записи узла и
     ClearNodeRecords(ctx, Node);
@@ -507,8 +453,6 @@ static uint16_t RemoveNodeImpl(CPM_CTX *ctx, uint8_t Node, uint8_t BlockMode, ui
 }
 
 uint16_t CALLBACK I7565CPM_RemoveNode(CPM_CTX *ctx, uint8_t Node, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveNodeImpl(ctx, Node, BlockMode, CMD_REMOVE_NODE);
 }
 
@@ -516,8 +460,6 @@ uint16_t CALLBACK I7565CPM_RemoveNode(CPM_CTX *ctx, uint8_t Node, uint8_t BlockM
 // Driver Version: 2.00  Function: I7565CPM_RemoveAndResetNode
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_RemoveAndResetNode(CPM_CTX *ctx, uint8_t Node, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveNodeImpl(ctx, Node, BlockMode, CMD_REMOVE_RESET_NODE);
 }
 
@@ -526,13 +468,10 @@ uint16_t CALLBACK I7565CPM_RemoveAndResetNode(CPM_CTX *ctx, uint8_t Node, uint8_
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_DelayAndResponseTimeout(CPM_CTX *ctx, uint8_t Node, uint16_t DelayTime, uint16_t ResTimeout,
                                                    uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[4];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, DelayTime);
   put_le16(params, 2, ResTimeout);
   return ctx->proto.cmdVoid(CMD_DELAY_RESP_TIMEOUT, Node, 1, params, 4, ctx->proto.req.pdo(CMD_DELAY_RESP_TIMEOUT, Node),
@@ -542,88 +481,41 @@ uint16_t CALLBACK I7565CPM_DelayAndResponseTimeout(CPM_CTX *ctx, uint8_t Node, u
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_ScanNode (id записи = 0)
 // *NodeList: 16 байт, бит i = узел i+1 присутствует. [оригинал] результат
-// ComWrite игнорируется; non-block -> CPM_Processing (41); доставка ->
-// байт статуса.
+// ComWrite игнорируется (ignoreWriteErr); non-block -> CPM_Processing (41);
+// доставка -> байт статуса. Тело — стандартный cmdVoid.
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_ScanNode(CPM_CTX *ctx, uint8_t S_Node, uint8_t E_Node, uint8_t *NodeList, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
+  uint8_t node, params[2];
+
+  if (!CtxReady(ctx, &node))
     return CPM_MasterNotInit;
-  uint8_t node, tx[8], status;
-  uint16_t n, result;
-  REQ_REC *rec;
-
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
-  rec = ctx->proto.req.pdo(CMD_SCAN_NODE, 0);
-
-  if (rec->flag == REC_PENDING) {  // запрос уже в полёте
-    result = ctx->proto.waitResponse(CMD_SCAN_NODE, 0, BlockMode, &status, NULL, NodeList);
-    if (result != 0)
-      return result;
-    return status;
-  }
-
-  {
-    uint8_t params[2];
-    params[0] = S_Node;
-    params[1] = E_Node;
-    n = buildFrame(tx, CMD_SCAN_NODE, 0, 0, params, 2);
-  }
-  result = ctx->proto.sendMarked(tx, n, CMD_SCAN_NODE, 0, rec, true);
-  if (result != 0)
-    return result;
-  if (!BlockMode)
-    return CPM_Processing;  // [оригинал] 41
-  result = ctx->proto.waitResponse(CMD_SCAN_NODE, 0, BlockMode, &status, NULL, NodeList);
-  if (result != 0)
-    return result;
-  return status;
+  params[0] = S_Node;
+  params[1] = E_Node;
+  return ctx->proto.cmdVoid(CMD_SCAN_NODE, 0, 0, params, 2, ctx->proto.req.pdo(CMD_SCAN_NODE, 0), BlockMode, true,
+                            NodeList);
 }
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_GetNodeList (id записи = 0)
+// Тело — стандартный cmdVoid.
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetNodeList(CPM_CTX *ctx, uint8_t *NodeList, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
+  uint8_t node;
+
+  if (!CtxReady(ctx, &node))
     return CPM_MasterNotInit;
-  uint8_t node, tx[8], status;
-  uint16_t n, result;
-  REQ_REC *rec;
-
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
-  rec = ctx->proto.req.pdo(CMD_GET_NODE_LIST, 0);
-
-  if (rec->flag == REC_PENDING) {
-    result = ctx->proto.waitResponse(CMD_GET_NODE_LIST, 0, BlockMode, &status, NULL, NodeList);
-    if (result != 0)
-      return result;
-    return status;
-  }
-
-  n = buildFrame(tx, CMD_GET_NODE_LIST, 0, 0, NULL, 0);
-  result = ctx->proto.sendMarked(tx, n, CMD_GET_NODE_LIST, 0, rec, false);
-  if (result != 0)
-    return result;
-  if (!BlockMode)
-    return CPM_Processing;
-  result = ctx->proto.waitResponse(CMD_GET_NODE_LIST, 0, BlockMode, &status, NULL, NodeList);
-  if (result != 0)
-    return result;
-  return status;
+  return ctx->proto.cmdVoid(CMD_GET_NODE_LIST, 0, 0, NULL, 0, ctx->proto.req.pdo(CMD_GET_NODE_LIST, 0), BlockMode, false,
+                            NodeList);
 }
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_NMTChangeState
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_NMTChangeState(CPM_CTX *ctx, uint8_t Node, uint8_t State, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[1];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = State;
   return ctx->proto.cmdVoid(CMD_NMT_CHANGE_STATE, Node, 1, params, 1, ctx->proto.req.pdo(CMD_NMT_CHANGE_STATE, Node),
                             BlockMode, false);
@@ -633,14 +525,12 @@ uint16_t CALLBACK I7565CPM_NMTChangeState(CPM_CTX *ctx, uint8_t Node, uint8_t St
 // Driver Version: 2.00  Function: I7565CPM_NMTGetState — *State <- data[0]
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_NMTGetState(CPM_CTX *ctx, uint8_t Node, uint8_t *State, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   result = ctx->proto.cmdData(CMD_NMT_GET_STATE, Node, 1, NULL, 0, ctx->proto.req.pdo(CMD_NMT_GET_STATE, Node), BlockMode,
                               false, rdata, &rlen, &status);
   if (result == 0 && status != 0)
@@ -654,13 +544,10 @@ uint16_t CALLBACK I7565CPM_NMTGetState(CPM_CTX *ctx, uint8_t Node, uint8_t *Stat
 // Driver Version: 2.00  Function: I7565CPM_NMTGuarding
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_NMTGuarding(CPM_CTX *ctx, uint8_t Node, uint16_t GuardTime, uint8_t LiftTime, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[3];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, GuardTime);
   params[2] = LiftTime;
   return ctx->proto.cmdVoid(CMD_NMT_GUARDING, Node, 1, params, 3, ctx->proto.req.pdo(CMD_NMT_GUARDING, Node), BlockMode,
@@ -672,13 +559,10 @@ uint16_t CALLBACK I7565CPM_NMTGuarding(CPM_CTX *ctx, uint8_t Node, uint16_t Guar
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_NMTHeartbeat(CPM_CTX *ctx, uint8_t Node, uint16_t ProduceTime, uint16_t ConsumeTime,
                                         uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[4];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, ProduceTime);
   put_le16(params, 2, ConsumeTime);
   return ctx->proto.cmdVoid(CMD_NMT_HEARTBEAT, Node, 1, params, 4, ctx->proto.req.pdo(CMD_NMT_HEARTBEAT, Node), BlockMode,
@@ -695,14 +579,12 @@ uint16_t CALLBACK I7565CPM_NMTHeartbeat(CPM_CTX *ctx, uint8_t Node, uint16_t Pro
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SDOReadData(CPM_CTX *ctx, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t *RDLen,
                                        uint8_t *RData, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, params[3], rdata[1100] = {0};  // [оригинал] буфер обнулён
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Index);  // little-endian в команде!
   params[2] = SubIndex;
   result = ctx->proto.cmdData(CMD_SDO_READ, Node, 1, params, 3, ctx->proto.req.pdo(CMD_SDO_READ, Node), BlockMode, false,
@@ -725,6 +607,22 @@ uint16_t CALLBACK I7565CPM_SDOReadData(CPM_CTX *ctx, uint8_t Node, uint16_t Inde
   return result;
 }
 
+// Разбор доставленного ответа SDO-записи (бывш. goto parse:): статус != 0 —
+// вернуть как есть; 0x80 в data[0] — SDO abort -> CPM_Abort; иначе *RDLen/
+// RData <- данные после 4-байтного заголовка [статус][node][x][flag].
+static uint16_t ParseSdoWriteAck(uint8_t status, uint32_t rlen, const uint8_t *rdata, uint16_t *RDLen, uint8_t *RData) {
+  if (status != 0)
+    return status;  // [оригинал] статус устройства
+  if (rdata[0] & 0x80) {  // SDO abort -> CPM_Abort (0x1800062ac)
+    *RDLen = 4;
+    memcpy(RData, rdata + 4, 4);
+    return CPM_Abort;
+  }
+  *RDLen = (uint16_t)(rlen - 4);
+  memcpy(RData, rdata + 4, rlen - 4);
+  return CPM_NoError;
+}
+
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_SDOWriteData
 // Запрос: {':',TDLen+7,0x11,Node,LE16(Index),Sub,LE16(TDLen),данные}.
@@ -736,23 +634,23 @@ uint16_t CALLBACK I7565CPM_SDOReadData(CPM_CTX *ctx, uint8_t Node, uint16_t Inde
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t TDLen,
                                         uint8_t *TData, uint16_t *RDLen, uint8_t *RData, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, params[5], rdata[1100] = {0};  // [оригинал] буфер обнулён (там BYTE rdata[20] = {0})
   uint32_t rlen;
   uint16_t result, c, n;
   REQ_REC *rec;
   uint8_t *tx;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   rec = ctx->proto.req.pdo(CMD_SDO_WRITE, Node);
 
   if (rec->flag == REC_PENDING) {  // запрос в полёте (0x18000609d)
+    // [особенность оригинала] цикл не waitResponse: доставка с ЛЮБЫМ статусом
+    // (включая '(') уходит в разбор ответа, non-block Wait выходит после Sleep(1)
     for (;;) {
       result = ctx->proto.checkResponse(CMD_SDO_WRITE, Node, &status, &rlen, rdata);
       if (result == CPM_NoError)
-        goto parse;
+        return ParseSdoWriteAck(status, rlen, rdata, RDLen, RData);
       if (result == CPM_Processing) {
         c = ctx->proto.cancelRequest(CMD_SDO_WRITE, Node);
         if (c != 0)
@@ -774,22 +672,18 @@ uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t Node, uint16_t Ind
   params[2] = SubIndex;
   put_le16(params, 3, (uint16_t)TDLen);
   n = buildFrameData(tx, CMD_SDO_WRITE, Node, 1, params, 5, TData, (uint16_t)TDLen);
-
-  markPending(rec);
-  result = ctx->com.write(n, tx);
+  result = ctx->proto.sendMarked(tx, n, CMD_SDO_WRITE, Node, rec, false);
   free(tx);
   if (result != 0)
     return result;
-  c = ctx->proto.cancelRequest(CMD_SDO_WRITE, Node);
-  if (c != 0)
-    return c;
 
   if (!BlockMode)
     return CPM_Processing;  // 41 (0x1800062e1)
+  // [особенность оригинала] доставка с любым статусом (включая '(') — в разбор
   for (;;) {
     result = ctx->proto.checkResponse(CMD_SDO_WRITE, Node, &status, &rlen, rdata);
     if (result == CPM_NoError)
-      break;
+      return ParseSdoWriteAck(status, rlen, rdata, RDLen, RData);
     if (result == CPM_Processing) {
       c = ctx->proto.cancelRequest(CMD_SDO_WRITE, Node);
       if (c != 0)
@@ -801,17 +695,6 @@ uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t Node, uint16_t Ind
       return result;
     Sys::MsSleep(1);
   }
-parse:
-  if (status != 0)
-    return status;        // [оригинал] статус устройства
-  if (rdata[0] & 0x80) {  // SDO abort -> CPM_Abort (0x1800062ac)
-    *RDLen = 4;
-    memcpy(RData, rdata + 4, 4);
-    return CPM_Abort;
-  }
-  *RDLen = (uint16_t)(rlen - 4);
-  memcpy(RData, rdata + 4, rlen - 4);
-  return CPM_NoError;
 }
 
 //*****************************************************************************
@@ -819,13 +702,10 @@ parse:
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SDOAbortTransmit(CPM_CTX *ctx, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t TData,
                                             uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[7];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Index);
   params[2] = SubIndex;
   put_le32(params, 3, TData);
@@ -838,13 +718,10 @@ uint16_t CALLBACK I7565CPM_SDOAbortTransmit(CPM_CTX *ctx, uint8_t Node, uint16_t
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDOWrite(CPM_CTX *ctx, uint16_t Cobid, uint8_t Offset, uint8_t DLen, uint8_t *Data,
                                     uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[260];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = Offset;
   params[1] = DLen;
   memcpy(params + 2, Data, DLen);
@@ -860,13 +737,11 @@ uint16_t CALLBACK I7565CPM_PDOWrite(CPM_CTX *ctx, uint16_t Cobid, uint8_t Offset
 // пробрасывается (39/38).
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDOWrite_Fast(CPM_CTX *ctx, uint16_t Cobid, uint8_t Offset, uint8_t DLen, uint8_t *Data) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, tx[264], params[2];
   uint16_t result, n;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = Offset;  // порядок как в PDOWrite (свапа нет)
   params[1] = DLen;
   n = buildFrameData(tx, CMD_PDO_WRITE, Cobid, 2, params, 2, Data, DLen);
@@ -883,14 +758,12 @@ uint16_t CALLBACK I7565CPM_PDOWrite_Fast(CPM_CTX *ctx, uint16_t Cobid, uint8_t O
 // Driver Version: 2.00  Function: I7565CPM_PDORemote — данные -> RData
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDORemote(CPM_CTX *ctx, uint16_t Cobid, uint8_t *DLen, uint8_t *RData, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, params[1], rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = 0;
   result = ctx->proto.cmdData(CMD_PDO_REMOTE, Cobid, 2, params, 1, ctx->proto.req.sdo(CMD_PDO_REMOTE, Cobid), BlockMode,
                               false, rdata, &rlen, &status);
@@ -909,13 +782,11 @@ uint16_t CALLBACK I7565CPM_PDORemote(CPM_CTX *ctx, uint16_t Cobid, uint8_t *DLen
 // Driver Version: 2.02  Function: I7565CPM_PDORemote_Fast
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDORemote_Fast(CPM_CTX *ctx, uint16_t Cobid) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, tx[6], params[1];
   uint16_t result, n;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = 1;  // remote-poll
   n = buildFrame(tx, CMD_PDO_REMOTE, Cobid, 2, params, 1);
   result = ctx->com.write(n, tx);
@@ -930,13 +801,11 @@ uint16_t CALLBACK I7565CPM_PDORemote_Fast(CPM_CTX *ctx, uint16_t Cobid) {
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SetPDORemotePolling(CPM_CTX *ctx, uint8_t PDOCnt, uint16_t *Cobid, uint16_t PollingTime,
                                                uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[516];
-  uint16_t i, result;
+  uint16_t i;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = PDOCnt;
   for (i = 0; i < PDOCnt; i++)
     put_le16(params, 1 + i * 2, Cobid[i]);
@@ -952,14 +821,12 @@ uint16_t CALLBACK I7565CPM_SetPDORemotePolling(CPM_CTX *ctx, uint8_t PDOCnt, uin
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetPDOLastData(CPM_CTX *ctx, uint16_t Cobid, uint8_t *IsNew, uint8_t *DLen, uint8_t *RData,
                                           uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   result = ctx->proto.cmdData(CMD_GET_PDO_LAST_DATA, Cobid, 2, NULL, 0, ctx->proto.req.sdo(CMD_GET_PDO_LAST_DATA, Cobid),
                               BlockMode, false, rdata, &rlen, &status);
   if (result == 0 && status != 0)
@@ -974,6 +841,15 @@ uint16_t CALLBACK I7565CPM_GetPDOLastData(CPM_CTX *ctx, uint16_t Cobid, uint8_t 
   return result;
 }
 
+// Разбор ответа GetMultiPDOData: [cnt][IsNew[cnt]][DLen[cnt]][данные...].
+// cnt берёт вызывающий: в ветке «запрос в полёте» — из ответа (buf[0]),
+// после отправки — клампнутый локальный n [protocol.md §8 п.2].
+static void UnpackMultiPdo(uint8_t cnt, uint32_t rlen, const uint8_t *buf, uint8_t *IsNew, uint8_t *DLen, uint8_t *Data) {
+  memcpy(IsNew, buf + 1, cnt);
+  memcpy(DLen, buf + 1 + cnt, cnt);
+  memcpy(Data, buf + 1 + cnt * 2, rlen - cnt * 2 - 1);
+}
+
 //*****************************************************************************
 // Driver Version: 2.01  Function: I7565CPM_GetMultiPDOData
 // Ответ: [n][IsNew[n]][DLen[n]][данные...]
@@ -982,27 +858,22 @@ uint16_t CALLBACK I7565CPM_GetPDOLastData(CPM_CTX *ctx, uint16_t Cobid, uint8_t 
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t PDOCnt, uint16_t *Cobid, uint8_t *IsNew, uint8_t *DLen,
                                            uint8_t *Data, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, tx[64], buf[512] = {0};  // [оригинал] буфер обнулён
   uint8_t n = PDOCnt;
   uint32_t rlen;
   uint16_t i, result, c;
   REQ_REC *rec;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   rec = ctx->proto.req.pdo(CMD_GET_MULTI_PDO, 0);
 
   if (rec->flag == REC_PENDING) {
     result = ctx->proto.waitResponse(CMD_GET_MULTI_PDO, 0, BlockMode, &status, &rlen, buf);
     if (result == 0 && status != 0)
       return status;  // [оригинал] статус устройства
-    if (result == 0 && status == 0) {
-      memcpy(IsNew, buf + 1, buf[0]);
-      memcpy(DLen, buf + 1 + buf[0], buf[0]);
-      memcpy(Data, buf + 1 + buf[0] * 2, rlen - buf[0] * 2 - 1);
-    }
+    if (result == 0 && status == 0)
+      UnpackMultiPdo(buf[0], rlen, buf, IsNew, DLen, Data);  // [оригинал] счёт — из ответа
     return result;
   }
 
@@ -1017,16 +888,14 @@ uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t PDOCnt, uint16_
   tx[3] = n;
   for (i = 0; i < n; i++)
     put_le16(tx, 4 + i * 2, Cobid[i]);
-  markPending(rec);
-  result = ctx->com.write((uint16_t)(2 * (n + 2)), tx);
+  result = ctx->proto.sendMarked(tx, (uint16_t)(2 * (n + 2)), CMD_GET_MULTI_PDO, 0, rec, false);
   if (result != 0)
     return result;
-  c = ctx->proto.cancelRequest(CMD_GET_MULTI_PDO, 0);
-  if (c != 0)
-    return c;
   if (!BlockMode)
     return CPM_Processing;  // [оригинал] 41
 
+  // [особенность оригинала] доставка с любым статусом (включая '(') — в разбор,
+  // поэтому цикл не waitResponse
   for (;;) {
     result = ctx->proto.checkResponse(CMD_GET_MULTI_PDO, 0, &status, &rlen, buf);
     if (result == CPM_NoError)
@@ -1044,11 +913,7 @@ uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t PDOCnt, uint16_
   }
   if (status != 0)
     return status;  // [оригинал] статус устройства
-  if (status == 0) {
-    memcpy(IsNew, buf + 1, n);
-    memcpy(DLen, buf + 1 + n, n);
-    memcpy(Data, buf + 1 + n * 2, rlen - n * 2 - 1);
-  }
+  UnpackMultiPdo(n, rlen, buf, IsNew, DLen, Data);
   return CPM_NoError;
 }
 
@@ -1064,8 +929,8 @@ static uint16_t GetPdoIdList(CPM_CTX *ctx, uint8_t Node, uint8_t cmd, uint8_t *P
   uint32_t len;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;  // готовность проверяет impl — обёртки без своих проверок
   result = ctx->proto.cmdData(cmd, Node, 1, NULL, 0, ctx->proto.req.pdo(cmd, Node), BlockMode, false, data, &len, &status);
   if (result == 0) {
     *PDO_Cnt = (uint8_t)(len >> 1);
@@ -1076,14 +941,10 @@ static uint16_t GetPdoIdList(CPM_CTX *ctx, uint8_t Node, uint8_t cmd, uint8_t *P
 }
 
 uint16_t CALLBACK I7565CPM_GetRxPDOID(CPM_CTX *ctx, uint8_t Node, uint8_t *PDO_Cnt, uint16_t *Id_List, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return GetPdoIdList(ctx, Node, CMD_GET_RX_PDO_ID, PDO_Cnt, Id_List, BlockMode);
 }
 
 uint16_t CALLBACK I7565CPM_GetTxPDOID(CPM_CTX *ctx, uint8_t Node, uint8_t *PDO_Cnt, uint16_t *Id_List, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return GetPdoIdList(ctx, Node, CMD_GET_TX_PDO_ID, PDO_Cnt, Id_List, BlockMode);
 }
 
@@ -1092,13 +953,10 @@ uint16_t CALLBACK I7565CPM_GetTxPDOID(CPM_CTX *ctx, uint8_t Node, uint8_t *PDO_C
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_InstallPDO(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t RxTx, uint16_t PDO_No,
                                       uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[6];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   params[2] = RxTx;
   put_le16(params, 3, PDO_No);
@@ -1109,58 +967,30 @@ uint16_t CALLBACK I7565CPM_InstallPDO(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_DynamicPDO
 // TX: {':',10,0x33,Node,LE16(Cobid),RxTx,Entry,LE32(EntryData)} — в кадре
-// идёт ПАРАМЕТР Node, запись ожидания и отмена — по Cobid.
+// идёт ПАРАМЕТР Node, запись ожидания и отмена — по Cobid (cmdVoidTx).
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_DynamicPDO(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t RxTx, uint8_t Entry,
                                       uint32_t EntryData, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
+  uint8_t node, params[8];
+
+  if (!CtxReady(ctx, &node))
     return CPM_MasterNotInit;
-  uint8_t node, status, params[8], tx[12];
-  uint16_t n, result, c;
-  REQ_REC *rec;
-
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
-  rec = ctx->proto.req.sdo(CMD_DYNAMIC_PDO, Cobid);
-
-  if (rec->flag == REC_PENDING) {  // запрос уже в полёте
-    result = ctx->proto.waitResponse(CMD_DYNAMIC_PDO, Cobid, BlockMode, &status, NULL, NULL);
-    if (result != 0)
-      return result;
-    return status;
-  }
-
   put_le16(params, 0, Cobid);
   params[2] = RxTx;
   params[3] = Entry;
   put_le32(params, 4, EntryData);
-  n = buildFrame(tx, CMD_DYNAMIC_PDO, Node, 1, params, 8);
-  markPending(rec);
-  result = ctx->com.write(n, tx);
-  if (result != 0)
-    return result;
-  c = ctx->proto.cancelRequest(CMD_DYNAMIC_PDO, Cobid);
-  if (c != 0)
-    return c;
-  if (!BlockMode)
-    return CPM_Processing;
-  result = ctx->proto.waitResponse(CMD_DYNAMIC_PDO, Cobid, BlockMode, &status, NULL, NULL);
-  if (result != 0)
-    return result;
-  return status;
+  return ctx->proto.cmdVoidTx(CMD_DYNAMIC_PDO, Cobid, Node, 1, params, 8, ctx->proto.req.sdo(CMD_DYNAMIC_PDO, Cobid),
+                              BlockMode, false);
 }
 
 //*****************************************************************************
 // Driver Version: 2.00  Function: I7565CPM_RemovePDO
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_RemovePDO(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t Entry, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[3];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   params[2] = Entry;
   return ctx->proto.cmdVoid(CMD_REMOVE_PDO, Node, 1, params, 3, ctx->proto.req.pdo(CMD_REMOVE_PDO, Node), BlockMode, false);
@@ -1170,13 +1000,10 @@ uint16_t CALLBACK I7565CPM_RemovePDO(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid,
 // Driver Version: 2.00  Function: I7565CPM_ChangePDOID
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_ChangePDOID(CPM_CTX *ctx, uint16_t Old_Cobid, uint16_t New_Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[4];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Old_Cobid);
   put_le16(params, 2, New_Cobid);
   // TX без id-байта: {':',5,0x32,LE16(Old),LE16(New)}; запись — по New
@@ -1192,15 +1019,13 @@ uint16_t CALLBACK I7565CPM_ChangePDOID(CPM_CTX *ctx, uint16_t Old_Cobid, uint16_
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetPDOMapInfo(CPM_CTX *ctx, uint16_t Cobid, uint16_t *PDONo, uint8_t *RxTx, uint8_t *Tx_Type,
                                          uint16_t *Event_Timer, uint8_t *Entry_Cnt, uint32_t *Map_Data, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, tx[5], rdata[1100] = {0};  // [оригинал] буфер обнулён (512 Б)
   uint32_t rlen;
   uint16_t result, n;
   REQ_REC *rec;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   rec = ctx->proto.req.sdo(CMD_GET_PDO_MAP_INFO, Cobid);
 
   if (rec->flag == REC_PENDING) {
@@ -1239,13 +1064,11 @@ parse:
 uint16_t CALLBACK I7565CPM_InstallPDO_List(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t RxTx, uint16_t PDO_No,
                                            uint8_t Tx_Type, uint16_t Event_Timer, uint8_t EntryUse, uint32_t *EntryData,
                                            uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[1032];
-  uint16_t i, result;
+  uint16_t i;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   params[2] = RxTx;
   put_le16(params, 3, PDO_No);
@@ -1262,13 +1085,10 @@ uint16_t CALLBACK I7565CPM_InstallPDO_List(CPM_CTX *ctx, uint8_t Node, uint16_t 
 // Driver Version: 2.00  Function: I7565CPM_RemovePDO_List
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_RemovePDO_List(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t Entry, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[3];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   params[2] = Entry;
   return ctx->proto.cmdVoid(CMD_REMOVE_PDO_LIST, Node, 1, params, 3, ctx->proto.req.pdo(CMD_REMOVE_PDO_LIST, Node),
@@ -1279,13 +1099,10 @@ uint16_t CALLBACK I7565CPM_RemovePDO_List(CPM_CTX *ctx, uint8_t Node, uint16_t C
 // Driver Version: 2.00  Function: I7565CPM_PDOUseEntry
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDOUseEntry(CPM_CTX *ctx, uint16_t Cobid, uint8_t Entry, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[2];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = Entry;  // TX: {':',4,0x34,LE16(Cobid),Entry}
   return ctx->proto.cmdVoid(CMD_PDO_USE_ENTRY, Cobid, 2, params, 1, ctx->proto.req.sdo(CMD_PDO_USE_ENTRY, Cobid), BlockMode,
                             false);
@@ -1295,13 +1112,10 @@ uint16_t CALLBACK I7565CPM_PDOUseEntry(CPM_CTX *ctx, uint16_t Cobid, uint8_t Ent
 // Driver Version: 2.00  Function: I7565CPM_PDOTxType
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDOTxType(CPM_CTX *ctx, uint16_t Cobid, uint8_t Tx_Type, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[2];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   params[0] = Tx_Type;  // TX: {':',4,0x35,LE16(Cobid),TxType}
   return ctx->proto.cmdVoid(CMD_PDO_TX_TYPE, Cobid, 2, params, 1, ctx->proto.req.sdo(CMD_PDO_TX_TYPE, Cobid), BlockMode,
                             false);
@@ -1311,13 +1125,10 @@ uint16_t CALLBACK I7565CPM_PDOTxType(CPM_CTX *ctx, uint16_t Cobid, uint8_t Tx_Ty
 // Driver Version: 2.00  Function: I7565CPM_PDOEventTimer
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDOEventTimer(CPM_CTX *ctx, uint16_t Cobid, uint16_t Timer, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[3];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Timer);  // TX: {':',5,0x36,LE16(Cobid),LE16(Timer)}
   return ctx->proto.cmdVoid(CMD_PDO_EVENT_TIMER, Cobid, 2, params, 2, ctx->proto.req.sdo(CMD_PDO_EVENT_TIMER, Cobid),
                             BlockMode, false);
@@ -1327,13 +1138,10 @@ uint16_t CALLBACK I7565CPM_PDOEventTimer(CPM_CTX *ctx, uint16_t Cobid, uint16_t 
 // Driver Version: 2.03  Function: I7565CPM_PDOInhibitTime
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_PDOInhibitTime(CPM_CTX *ctx, uint16_t Cobid, uint16_t Time, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[3];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Time);  // TX: {':',5,0x3A,LE16(Cobid),LE16(Time)}
   return ctx->proto.cmdVoid(CMD_PDO_INHIBIT_TIME, Cobid, 2, params, 2, ctx->proto.req.sdo(CMD_PDO_INHIBIT_TIME, Cobid),
                             BlockMode, false);
@@ -1343,13 +1151,10 @@ uint16_t CALLBACK I7565CPM_PDOInhibitTime(CPM_CTX *ctx, uint16_t Cobid, uint16_t
 // Driver Version: 2.00  Function: I7565CPM_ChangeSYNCID
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_ChangeSYNCID(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[2];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   return ctx->proto.cmdVoid(CMD_CHANGE_SYNC_ID, Node, 1, params, 2, ctx->proto.req.pdo(CMD_CHANGE_SYNC_ID, Node), BlockMode,
                             false);
@@ -1359,13 +1164,10 @@ uint16_t CALLBACK I7565CPM_ChangeSYNCID(CPM_CTX *ctx, uint8_t Node, uint16_t Cob
 // Driver Version: 2.00  Function: I7565CPM_SetSYNC_List
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SetSYNC_List(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[2];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   return ctx->proto.cmdVoid(CMD_SET_SYNC_LIST, Node, 1, params, 2, ctx->proto.req.pdo(CMD_SET_SYNC_LIST, Node), BlockMode,
                             false);
@@ -1375,14 +1177,12 @@ uint16_t CALLBACK I7565CPM_SetSYNC_List(CPM_CTX *ctx, uint8_t Node, uint16_t Cob
 // Driver Version: 2.00  Function: I7565CPM_GetSYNCID — *Cobid <- LE16(data)
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetSYNCID(CPM_CTX *ctx, uint8_t Node, uint16_t *Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   result = ctx->proto.cmdData(CMD_GET_SYNC_ID, Node, 1, NULL, 0, ctx->proto.req.pdo(CMD_GET_SYNC_ID, Node), BlockMode, false,
                               rdata, &rlen, &status);
   if (result == 0 && status != 0)
@@ -1396,13 +1196,10 @@ uint16_t CALLBACK I7565CPM_GetSYNCID(CPM_CTX *ctx, uint8_t Node, uint16_t *Cobid
 // Driver Version: 2.00  Function: I7565CPM_SendSYNCMsg
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SendSYNCMsg(CPM_CTX *ctx, uint16_t Cobid, uint16_t Timer, uint32_t Times, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[8];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   put_le16(params, 2, Timer);
   put_le32(params, 4, Times);
@@ -1419,14 +1216,12 @@ uint16_t CALLBACK I7565CPM_SendSYNCMsg(CPM_CTX *ctx, uint16_t Cobid, uint16_t Ti
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetCyclicSYNCInfo(CPM_CTX *ctx, uint16_t *Cobid, uint16_t *Timer, uint32_t *Times,
                                              uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100] = {0};
   uint32_t rlen;
   uint16_t i, result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   result = ctx->proto.cmdData(CMD_GET_CYCLIC_SYNC, 0, 0, NULL, 0, ctx->proto.req.pdo(CMD_GET_CYCLIC_SYNC, 0), BlockMode,
                               false, rdata, &rlen, &status);
   if (result == 0) {
@@ -1444,13 +1239,10 @@ uint16_t CALLBACK I7565CPM_GetCyclicSYNCInfo(CPM_CTX *ctx, uint16_t *Cobid, uint
 // Driver Version: 2.00  Function: I7565CPM_ChangeEMCYID
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_ChangeEMCYID(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[2];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   return ctx->proto.cmdVoid(CMD_CHANGE_EMCY_ID, Node, 1, params, 2, ctx->proto.req.pdo(CMD_CHANGE_EMCY_ID, Node), BlockMode,
                             false);
@@ -1460,13 +1252,10 @@ uint16_t CALLBACK I7565CPM_ChangeEMCYID(CPM_CTX *ctx, uint8_t Node, uint16_t Cob
 // Driver Version: 2.00  Function: I7565CPM_SetEMCY_List
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SetEMCY_List(CPM_CTX *ctx, uint8_t Node, uint16_t Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, params[2];
-  uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   put_le16(params, 0, Cobid);
   return ctx->proto.cmdVoid(CMD_SET_EMCY_LIST, Node, 1, params, 2, ctx->proto.req.pdo(CMD_SET_EMCY_LIST, Node), BlockMode,
                             false);
@@ -1476,14 +1265,12 @@ uint16_t CALLBACK I7565CPM_SetEMCY_List(CPM_CTX *ctx, uint8_t Node, uint16_t Cob
 // Driver Version: 2.00  Function: I7565CPM_GetEMCYID — *Cobid <- LE16(data)
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetEMCYID(CPM_CTX *ctx, uint8_t Node, uint16_t *Cobid, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   result = ctx->proto.cmdData(CMD_GET_EMCY_ID, Node, 1, NULL, 0, ctx->proto.req.pdo(CMD_GET_EMCY_ID, Node), BlockMode, false,
                               rdata, &rlen, &status);
   if (result == 0 && status != 0)
@@ -1500,14 +1287,12 @@ uint16_t CALLBACK I7565CPM_GetEMCYID(CPM_CTX *ctx, uint8_t Node, uint16_t *Cobid
 // FUN_18000A560).
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_ReadLastEMCY(CPM_CTX *ctx, uint8_t Node, uint8_t *IsNew, uint8_t *RData, uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, status, rdata[1100] = {0};  // [оригинал] буфер обнулён (BYTE rdata[10] = {0})
   uint32_t rlen;
   uint16_t result;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   result = ctx->proto.cmdData(CMD_READ_LAST_EMCY, Node, 1, NULL, 0, ctx->proto.req.pdo(CMD_READ_LAST_EMCY, Node), BlockMode,
                               false, rdata, &rlen, &status);
   if (result == 0 && status != 0)
@@ -1536,14 +1321,12 @@ uint16_t CALLBACK I7565CPM_ReadLastEMCY(CPM_CTX *ctx, uint8_t Node, uint8_t *IsN
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SDOReadFile(CPM_CTX *ctx, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t Start,
                                        uint32_t Len, uint32_t *RDLen, uint8_t *RData) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t slot = 0;
   char name[0x32];
   FILE *f;
   long flen;
 
-  if (CheckMaster(ctx, NULL) != 0)
+  if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
 
   if (ctx->proto.req.pdo(CMD_SDO_READ, Node)->flag == REC_PENDING)
@@ -1576,7 +1359,7 @@ uint16_t CALLBACK I7565CPM_SDOReadFile(CPM_CTX *ctx, uint8_t Node, uint16_t Inde
 // Установка/снятие ISR. Slave-ISR (SDO/PDO) требуют Node != 0 (slave-режим).
 
 static uint16_t InstallIsr(CPM_CTX *ctx, int group, CPM_ISR fn, int slaveOnly) {
-  if (CheckMaster(ctx, NULL) != 0)
+  if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
   if (ctx->proto.hub.isr[group] != NULL)
     return CPM_NoError;  // слот занят — 0 без проверки Node (0x180001abd)
@@ -1587,7 +1370,7 @@ static uint16_t InstallIsr(CPM_CTX *ctx, int group, CPM_ISR fn, int slaveOnly) {
 }
 
 static uint16_t RemoveIsr(CPM_CTX *ctx, int group, int slaveOnly) {
-  if (CheckMaster(ctx, NULL) != 0)
+  if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
   if (slaveOnly && ctx->proto.nodeId == 0)
     return CPM_NodeErr;
@@ -1596,73 +1379,45 @@ static uint16_t RemoveIsr(CPM_CTX *ctx, int group, int slaveOnly) {
 }
 
 uint16_t CALLBACK I7565CPM_InstallBootUpISR(CPM_CTX *ctx, void (*BOOTISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_BOOTUP, BOOTISR, 0);
 }
 uint16_t CALLBACK I7565CPM_RemoveBootUpISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_BOOTUP, 0);
 }
 uint16_t CALLBACK I7565CPM_InstallEMCYISR(CPM_CTX *ctx, void (*EMCYISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_EMCY, EMCYISR, 0);
 }
 uint16_t CALLBACK I7565CPM_RemoveEMCYISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_EMCY, 0);
 }
 uint16_t CALLBACK I7565CPM_InstallNMTErrISR(CPM_CTX *ctx, void (*NMTERRISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_NMTERR, NMTERRISR, 0);
 }
 uint16_t CALLBACK I7565CPM_RemoveNMTErrISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_NMTERR, 0);
 }
 uint16_t CALLBACK I7565CPM_InstallReadSDOISR(CPM_CTX *ctx, void (*RSDOISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_READSDO, RSDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveReadSDOISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_READSDO, 1);
 }
 uint16_t CALLBACK I7565CPM_InstallWriteSDOISR(CPM_CTX *ctx, void (*WSDOISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_WRITESDO, WSDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveWriteSDOISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_WRITESDO, 1);
 }
 uint16_t CALLBACK I7565CPM_InstallRxPDOISR(CPM_CTX *ctx, void (*RXPDOISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_RXPDO, RXPDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveRxPDOISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_RXPDO, 1);
 }
 uint16_t CALLBACK I7565CPM_InstallRemotePDOISR(CPM_CTX *ctx, void (*REMOTEPDOISR)()) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return InstallIsr(ctx, ISR_REMOTEPDO, REMOTEPDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveRemotePDOISR(CPM_CTX *ctx) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   return RemoveIsr(ctx, ISR_REMOTEPDO, 1);
 }
 
@@ -1756,14 +1511,12 @@ uint16_t CALLBACK I7565CPM_GetMasterRxPDOEvent(CPM_CTX *ctx, uint16_t *CobId, ui
 
 uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *ctx, uint8_t ResType, uint16_t Index, uint8_t SubIndex, uint8_t Len,
                                              uint8_t *Data) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, tx[11];
   EVT_REC *evt;
   uint16_t result, c;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
   if (ResType == 0 && (Len < 1 || Len > 4))
     return CPM_DataLenErr;  // [оригинал] 36
 
@@ -1794,14 +1547,12 @@ uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *ctx, uint8_t ResType, uint
 }
 
 uint16_t CALLBACK I7565CPM_ResponseMasterPDO(CPM_CTX *ctx, uint16_t CobId, uint8_t Len, uint8_t *Data) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   uint8_t node, tx[14], params[1];
   EVT_REC *evt;
   uint16_t result, c, n;
 
-  if ((result = CheckMaster(ctx, &node)) != 0)
-    return result;
+  if (!CtxReady(ctx, &node))
+    return CPM_MasterNotInit;
 
   params[0] = Len;
   n = buildFrameData(tx, CMD_RESP_MASTER_PDO, CobId, 2, params, 1, Data, Len);
@@ -1832,11 +1583,9 @@ uint16_t CALLBACK I7565CPM_ResponseMasterPDO(CPM_CTX *ctx, uint16_t CobId, uint8
 // именно эти коды (40/41 -> повтор по таймеру), см. docs/utility_scenarios.md.
 uint16_t CALLBACK I7565CPM_EDS_Load(CPM_CTX *ctx, uint8_t Node, char *FilePath, uint16_t DelayTime, uint16_t ResTimeout,
                                     uint8_t BlockMode) {
-  if (ctx->com.port() == 0)
-    return CPM_MasterNotInit;
   EDS_PARAM *edsParam;
 
-  if (CheckMaster(ctx, NULL) != 0)
+  if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
 
   edsParam = &ctx->eds.param;

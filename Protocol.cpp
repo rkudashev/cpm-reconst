@@ -12,7 +12,7 @@
 //   §К.2  конструктор и RX-поток ... ctor / startRx / stopRx / runRx / resetRx / rxFailed
 //   §К.3  приём .................... assembleFrames / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
-//                                    sendMarked / cmdVoid / cmdData / waitAck
+//                                    sendMarked / cmdVoid / cmdVoidTx / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
 // ходят по проводу. Поток приёма — тоже здесь (ориг. FUN_1800035A0 был
@@ -689,23 +689,30 @@ uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t 
 // [оригинал] non-block после успешной отправки возвращает CPM_Processing (41),
 // при доставке — байт статуса устройства.
 uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
-                           WaitMode block, bool ignoreWriteErr) {
+                           WaitMode block, bool ignoreWriteErr, uint8_t *data) {
+  return cmdVoidTx(cmd, id, id, idBytes, params, nParams, rec, block, ignoreWriteErr, data);
+}
+
+// То же с раздельными id: кадр строится с txId, запись/отмена/ожидание — по recId
+// (динамический PDO: в кадре идёт параметр Node, запись адресуется COB-ID).
+uint16_t Protocol::cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params,
+                             uint16_t nParams, REQ_REC *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data) {
   uint8_t tx[1100], status;
   uint16_t n, result;
 
   if (rec && rec->flag == REC_PENDING) {  // запрос уже в полёте — дожидаемся
-    result = waitResponse(cmd, id, block, &status, NULL, NULL);
+    result = waitResponse(cmd, recId, block, &status, NULL, data);
     if (result != 0)
       return result;
     return status;  // [оригинал] байт статуса
   }
-  n = buildFrame(tx, cmd, id, idBytes, params, nParams);
-  result = sendMarked(tx, n, cmd, id, rec, ignoreWriteErr);
+  n = buildFrame(tx, cmd, txId, idBytes, params, nParams);
+  result = sendMarked(tx, n, cmd, recId, rec, ignoreWriteErr);
   if (result != 0)
     return result;
   if (!block)
     return CPM_Processing;  // «принято, выполняется»
-  result = waitResponse(cmd, id, block, &status, NULL, NULL);
+  result = waitResponse(cmd, recId, block, &status, NULL, data);
   if (result != 0)
     return result;
   return status;

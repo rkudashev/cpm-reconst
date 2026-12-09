@@ -19,7 +19,7 @@
 //   §К.3  приём и RX-поток ......... startRx / stopRx / rxActive / runRx /
 //                                    assembleFrames / rxFailed / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
-//                                    sendMarked / cmdVoid / cmdData / waitAck
+//                                    sendMarked / cmdVoid / cmdVoidTx / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
 // ходят по проводу. RX-поток приёма — тоже здесь (ориг. FUN_1800035A0 был
@@ -89,8 +89,15 @@ class Protocol {
   uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
   uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec,
                       bool ignoreWriteErr);
+  // data — куда класть данные ответа при ожидании (NULL — внутренний скретч,
+  // данные отбрасываются). Нужен экспортам, читающим данные и в ветке «запрос
+  // уже в полёте» (ScanNode/GetNodeList -> NodeList).
   uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
-                   WaitMode block, bool ignoreWriteErr);
+                   WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
+  // cmdVoid с раздельными id: TX-кадр строится с txId, а запись/отмена/ожидание —
+  // по recId (динамический PDO: в кадре параметр Node, запись адресуется COB-ID).
+  uint16_t cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params, uint16_t nParams,
+                     REQ_REC *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
   uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt);
   uint16_t waitAck(uint16_t cmd);
