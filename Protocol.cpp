@@ -8,7 +8,7 @@
 //   class Protocol — кодек + приём + ядро команды.
 //
 // Оглавление:
-//   §К.1  кадры .................... Frame, buildFrame, markPending
+//   §К.1  кадры .................... Frame, buildFrame/Data, markPending
 //   §К.2  конструктор и RX-поток ... ctor / startRx / stopRx / runRx / resetRx / rxFailed
 //   §К.3  приём .................... assembleFrames / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
@@ -61,11 +61,13 @@ struct Frame {
   }  // данные после заголовка hdr (32 бита — как в оригинале)
 };
 
-// Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams]}.
-// idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian).
-// Возвращает полную длину кадра (LEN + 2).
-uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams) {
-  uint16_t len = (uint16_t)(1 + idBytes + nParams);
+// Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams], data[dataLen]}.
+// idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian). Хвост data —
+// данные переменной длины одним memcpy (SDO-запись, ответы slave-режима).
+// LEN = 1 + idBytes + nParams + dataLen; возвращает полную длину кадра (LEN + 2).
+uint16_t buildFrameData(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
+                        const uint8_t *data, uint16_t dataLen) {
+  uint16_t len = (uint16_t)(1 + idBytes + nParams + dataLen);
   uint16_t k = 3;
   tx[0] = FRAME_MARK;
   tx[1] = (uint8_t)len;
@@ -74,9 +76,18 @@ uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const ui
     tx[k++] = (uint8_t)id;
   if (idBytes >= 2)
     tx[k++] = (uint8_t)(id >> 8);
-  if (nParams)
+  if (nParams) {
     memcpy(tx + k, params, nParams);
+    k = (uint16_t)(k + nParams);
+  }
+  if (dataLen)
+    memcpy(tx + k, data, dataLen);
   return (uint16_t)(len + 2);
+}
+
+// Кадр без хвостовых данных — вырожденный случай buildFrameData.
+uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams) {
+  return buildFrameData(tx, cmd, id, idBytes, params, nParams, NULL, 0);
 }
 
 // Пометить запись как «запрос в полёте».
@@ -89,7 +100,8 @@ void markPending(REQ_REC *result) {
 // §К.2 КОНСТРУКТОР И RX-ПОТОК ПРИЁМА                                       //
 //=========================================================================//
 
-Protocol::Protocol(ComPort &link_) : nodeId(0xFF), funcTimeout(1000), link(link_), accLen(0), state(FRAMER_SCAN), rdFail(0), tick5(0) {
+Protocol::Protocol(ComPort &link_)
+    : nodeId(0xFF), funcTimeout(1000), link(link_), accLen(0), state(FRAMER_SCAN), rdFail(0), tick5(0) {
   // acc читается только после записи соответствующих байтов, но нулевой
   // старт дешевле, чем «неинициализированное поле» в статанализе (и в
   // оригинале буфер жил в нулях BSS/стека до первого использования).
@@ -659,7 +671,8 @@ uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8
 // [оригинал] результаты ComWrite и CancelRequest пробрасываются как есть
 // (ComWrite: 39/38; CancelRequest: 13 для классов без кадра отмены).
 // ignoreWriteErr: true — ошибка записи игнорируется (ScanNode, [оригинал]).
-uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec, bool ignoreWriteErr) {
+uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec,
+                              bool ignoreWriteErr) {
   uint16_t result, c;
   if (rec)
     markPending(rec);
@@ -675,8 +688,8 @@ uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t 
 // «Пустая» команда (без данных в ответе): pre-check → mark/TX/cancel → (block) ждём.
 // [оригинал] non-block после успешной отправки возвращает CPM_Processing (41),
 // при доставке — байт статуса устройства.
-uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block,
-                           bool ignoreWriteErr) {
+uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+                           WaitMode block, bool ignoreWriteErr) {
   uint8_t tx[1100], status;
   uint16_t n, result;
 
@@ -700,8 +713,8 @@ uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t 
 
 // Команда с ответом: при доставке возвращает 0 и заполняет *pSt/*pLen/data.
 // [оригинал] для не-block успешной отправки: CPM_Processing (41), *pSt = 0xFF.
-uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block,
-                           bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt) {
+uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+                           WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt) {
   uint8_t tx[1100];
   uint16_t n, result;
 

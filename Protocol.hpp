@@ -14,7 +14,7 @@
 //   словарь протокола .............. ProtocolDefs.hpp/.cpp (константы, CpmCmd, le-хелперы)
 //   записи ожидания ................ ReqTable.hpp/.cpp     (REQ_REC + ReqTable)
 //   события/ISR/очереди ............ EventHub.hpp/.cpp    (EVT_REC, ISR, Q*, EventHub)
-//   §К.1  кадры .................... Frame, buildFrame, markPending (Protocol.cpp)
+//   §К.1  кадры .................... Frame, buildFrame/Data, markPending (Protocol.cpp)
 //   §К.2  class Protocol — карта (здесь)
 //   §К.3  приём и RX-поток ......... startRx / stopRx / rxActive / runRx /
 //                                    assembleFrames / rxFailed / tick / onFrame / onSdoReadSegment
@@ -46,9 +46,14 @@
 // §К.1 КАДРЫ (реализация в Protocol.cpp)
 //-------------------------------------------------------------------------
 
-// Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams]}.
-// idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian).
-// Возвращает полную длину кадра (LEN + 2).
+// Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams], data[dataLen]}.
+// idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian). Хвост data —
+// данные переменной длины одним memcpy (SDO-запись, ответы slave-режима).
+// LEN = 1 + idBytes + nParams + dataLen; возвращает полную длину кадра (LEN + 2).
+uint16_t buildFrameData(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
+                        const uint8_t *data, uint16_t dataLen);
+
+// Кадр без хвостовых данных — вырожденный случай buildFrameData.
 uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams);
 
 // Пометить запись как «запрос в полёте».
@@ -82,10 +87,12 @@ class Protocol {
   uint16_t checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData);
   uint16_t cancelRequest(uint16_t cmd, uint16_t id);
   uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
-  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec, bool ignoreWriteErr);
-  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block, bool ignoreWriteErr);
-  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block, bool ignoreWriteErr,
-                   uint8_t *data, uint32_t *pLen, uint8_t *pSt);
+  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec,
+                      bool ignoreWriteErr);
+  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+                   WaitMode block, bool ignoreWriteErr);
+  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+                   WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt);
   uint16_t waitAck(uint16_t cmd);
   void sendKeepAlive(void);  // оригинал FUN_1800034F0
 
@@ -104,7 +111,7 @@ class Protocol {
   void resetRx(void);
   void assembleFrames(const uint8_t *rbuf, uint16_t n);  // байты из порта -> фреймер
   void rxFailed(void);                                   // неудачное чтение порта
-  void tick(void);                                       // диспетчеризация ISR + keepalive (каждое 5-е обращение)
+  void tick(void);  // диспетчеризация ISR + keepalive (каждое 5-е обращение)
 
   ComPort &link;  // транспорт: read() для runRx, write() для ядра команды
   Thread rx;      // поток приёма
@@ -118,7 +125,8 @@ class Protocol {
   uint8_t acc[512];  // накопитель (':' + LEN + часть)
   uint16_t accLen;
   int state;  // FRAMER_SCAN / FRAMER_GOT_MARK / FRAMER_PARTIAL
-  int rdFail, tick5;
+  int rdFail;
+  int tick5;
 };
 
 #endif  // PROTOCOL_HPP

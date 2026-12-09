@@ -24,7 +24,6 @@ class ComPort {
   ComPort(const ComPort &) = delete;  // дескриптор порта уникален
   ComPort &operator=(const ComPort &) = delete;
 
-  bool bound(uint8_t port) const;                  // порт привязан и номер совпадает
   uint8_t port(void) const;                        // номер привязанного порта 1..255; 0 = не привязан
   uint16_t open(uint8_t port, uint32_t baudRate);  // CreateFileA + таймауты + DCB + привязка
   void close(void);                                // CloseHandle + отвязка (ориг. CloseCom)

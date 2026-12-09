@@ -33,10 +33,6 @@ ComPort::~ComPort() {
   delete impl;
 }
 
-bool ComPort::bound(uint8_t port) const {
-  return impl->portNo != 0 && impl->portNo == port;
-}
-
 uint8_t ComPort::port(void) const {
   return impl->portNo;
 }
