@@ -53,10 +53,8 @@ typedef struct {
 
 // Размеры плоских таблиц записей. В оригинале таблицы были [8][42][128] и
 // [8][11][2047] — по слоту; здесь по одной таблице на контекст.
-inline constexpr int PDO_REC_COUNT =
-    0x4B * 128;  // покрытие формулы pdo: cmd до 0x49 при id до 0xFF (9600 записей)
-inline constexpr int SDO_REC_COUNT =
-    11 * 2047;  // каналы 0x30..0x3A × COB-ID до 0x7FF (22 517 записей)
+inline constexpr int PDO_REC_COUNT = 0x4B * 128;  // покрытие формулы pdo: cmd до 0x49 при id до 0xFF (9600 записей)
+inline constexpr int SDO_REC_COUNT = 11 * 2047;   // каналы 0x30..0x3A × COB-ID до 0x7FF (22 517 записей)
 
 // Таблицы записей ожидания REQ_REC — состояние «что мы ждём от устройства».
 // Индексация — плоские формулы оригинала (см. REQ_REC):

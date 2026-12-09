@@ -12,8 +12,8 @@ BOOL WINAPI DllMain(HINSTANCE hInstDLL, DWORD reason, LPVOID reserved) {
   switch (reason) {
     case DLL_PROCESS_ATTACH:
       DisableThreadLibraryCalls(hInstDLL);  // не звать нас на каждый поток
-      timeBeginPeriod(1);  // грануляция таймера 1 мс — без неё
-      break;               // Sleep(1)-циклы превращаются в ~15 мс
+      timeBeginPeriod(1);                   // грануляция таймера 1 мс — без неё
+      break;                                // Sleep(1)-циклы превращаются в ~15 мс
     case DLL_PROCESS_DETACH:
       if (reserved == NULL) {  // явная FreeLibrary (не смерть процесса)
         timeEndPeriod(1);

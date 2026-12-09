@@ -10,12 +10,10 @@
 
 #include <stdint.h>
 
-__attribute__((constructor))
-static void I7565CPM_SoLoad(void) {
+__attribute__((constructor)) static void I7565CPM_SoLoad(void) {
   // Ничего не требуется: таймеры Linux уже дают нужную грануляцию.
   // (см. platform/linux/Sys.cpp — nanosleep/CLOCK_MONOTONIC)
 }
 
-__attribute__((destructor))
-static void I7565CPM_SoUnload(void) {
+__attribute__((destructor)) static void I7565CPM_SoUnload(void) {
 }

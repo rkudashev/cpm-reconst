@@ -26,8 +26,8 @@ enum : uint8_t {
   FRAME_MARK = 0x3A,  // байт-маркер начала кадра (':')
 
   // Полезная нагрузка кадров служебных операций (после LEN):
-  CANCEL_TAG = 0x60,  // кадр отмены: {':',3|4,0x60,класс,id}
-  SEG_NEXT_TAG = 0x22,  // «прислать следующий сегмент»: {':',2,0x22,класс}
+  CANCEL_TAG = 0x60,     // кадр отмены: {':',3|4,0x60,класс,id}
+  SEG_NEXT_TAG = 0x22,   // «прислать следующий сегмент»: {':',2,0x22,класс}
   KEEPALIVE_TAG = 0x40,  // keep-alive: {':',1,0x40}
   SHUTDOWN_TAG = 0x03,   // выключение: {':',1,0x03}
 
@@ -124,7 +124,7 @@ enum CpmCmd : uint8_t {
 
 // Диапазоны классов (границы веток checkResponse / RX-диспетчера) —
 // реализация в ProtocolDefs.cpp
-bool isPdoClass(uint16_t cmd);  // 1..0x2A
+bool isPdoClass(uint16_t cmd);    // 1..0x2A
 bool isSdoChannel(uint16_t cmd);  // 0x30..0x3A
 
 //-------------------------------------------------------------------------
@@ -134,13 +134,13 @@ bool isSdoChannel(uint16_t cmd);  // 0x30..0x3A
 // Полная спецификация с раскладкой полей: docs/protocol.md §5.3.
 //-------------------------------------------------------------------------
 enum EvtMask : uint8_t {
-  EVTM_BOOTUP = 0x40,  // узел поднялся {Node}                  → qBoot / ISR_BOOTUP
-  EVTM_EMCY = 0x20,  // аварийная ситуация {Node, 8 байт}     → qEmcy / ISR_EMCY
-  EVTM_NMTERR = 0x10,  // guarding/heartbeat {Node, Mode}       → qNmt / ISR_NMTERR
-  EVTM_READSDO = 0x08,  // SDO-чтение к мастеру {pad,idx16,sub}  → qRsdo / ISR_READSDO
-  EVTM_WRITESDO = 0x04,  // SDO-запись к мастеру {len, данные}    → qWsdo / ISR_WRITESDO
+  EVTM_BOOTUP = 0x40,     // узел поднялся {Node}                  → qBoot / ISR_BOOTUP
+  EVTM_EMCY = 0x20,       // аварийная ситуация {Node, 8 байт}     → qEmcy / ISR_EMCY
+  EVTM_NMTERR = 0x10,     // guarding/heartbeat {Node, Mode}       → qNmt / ISR_NMTERR
+  EVTM_READSDO = 0x08,    // SDO-чтение к мастеру {pad,idx16,sub}  → qRsdo / ISR_READSDO
+  EVTM_WRITESDO = 0x04,   // SDO-запись к мастеру {len, данные}    → qWsdo / ISR_WRITESDO
   EVTM_REMOTEPDO = 0x02,  // Remote-PDO к мастеру {LE16 cobid}     → qRpdo / ISR_REMOTEPDO
-  EVTM_RXPDO = 0x01  // Rx-PDO к мастеру {LE16 cobid,len,данные} → qXpdo / ISR_RXPDO
+  EVTM_RXPDO = 0x01       // Rx-PDO к мастеру {LE16 cobid,len,данные} → qXpdo / ISR_RXPDO
 };
 
 //-------------------------------------------------------------------------

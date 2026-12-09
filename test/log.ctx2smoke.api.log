@@ -3,8 +3,7 @@
 ctx2: CreateContext(B) -> 0 distinct=1
 ctx2: A InitMaster(1, node=0) -> 0
 ctx2: A GetFirmwareVersion -> 0 ver=0x0201
-ctx2: B GetMasterMode(2) unbound -> 7 (7 = порт не привязан)
-ctx2: B GetMasterMode(1) чужой порт -> 7 (7)
+ctx2: B GetMasterMode unbound -> 7 (7 = порт не привязан)
 ctx2: DestroyContext(B) -> 0
 ctx2: A GetFirmwareVersion after B destroy -> 0 ver=0x0201
 ctx2: A ShutdownMaster(1) -> 0

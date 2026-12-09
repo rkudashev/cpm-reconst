@@ -4,7 +4,7 @@
 
 #include "EventHub.hpp"
 
-#include <string.h>  // memset/memcpy
+#include <string.h>          // memset/memcpy
 #include "ProtocolDefs.hpp"  // DEV_EMPTY, get_le16
 
 EventHub::EventHub() {

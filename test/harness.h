@@ -69,10 +69,8 @@ typedef WORD(CALLBACK *P_InstallPDO)(BYTE, BYTE, WORD, BYTE, WORD, BYTE);
 typedef WORD(CALLBACK *P_DynamicPDO)(BYTE, BYTE, WORD, BYTE, BYTE, DWORD, BYTE);
 typedef WORD(CALLBACK *P_RemovePDO)(BYTE, BYTE, WORD, BYTE, BYTE);
 typedef WORD(CALLBACK *P_ChangePDOID)(BYTE, WORD, WORD, BYTE);
-typedef WORD(CALLBACK *P_GetPDOMapInfo)(BYTE, WORD, WORD *, BYTE *, BYTE *, WORD *, BYTE *, DWORD *,
-                                        BYTE);
-typedef WORD(CALLBACK *P_InstallPDO_List)(BYTE, BYTE, WORD, BYTE, WORD, BYTE, WORD, BYTE, DWORD *,
-                                          BYTE);
+typedef WORD(CALLBACK *P_GetPDOMapInfo)(BYTE, WORD, WORD *, BYTE *, BYTE *, WORD *, BYTE *, DWORD *, BYTE);
+typedef WORD(CALLBACK *P_InstallPDO_List)(BYTE, BYTE, WORD, BYTE, WORD, BYTE, WORD, BYTE, DWORD *, BYTE);
 typedef WORD(CALLBACK *P_RemovePDO_List)(BYTE, BYTE, WORD, BYTE, BYTE);
 typedef WORD(CALLBACK *P_PDOUseEntry)(BYTE, WORD, BYTE, BYTE);
 typedef WORD(CALLBACK *P_PDOTxType)(BYTE, WORD, BYTE, BYTE);
@@ -196,14 +194,14 @@ struct Api {
 //=========================================================================//
 
 struct MockCfg {
-  bool silent[256];      // класс без ответа (сценарий таймаута)
-  bool processing[256];  // первый запрос класса -> '(' вместо данных
-  bool addNodeProcessing;  // AddNode -> только '(' (pre-check ветка [№8])
-  int triggerCls;  // перед ответом этого класса сбросить очередь событий
-  int remainingEvents;  // сколько событий ещё не сброшено
-  WORD pdoCob[8];  // COB-ID с данными в GetPDOLastData (0x38); 0 — конец списка
-  int holdCls;  // класс: запрос «замораживается» без ответа до кадра releaseCls
-  int releaseCls;  // класс-триггер: ответ на него, затем — замороженный ответ
+  bool silent[256];         // класс без ответа (сценарий таймаута)
+  bool processing[256];     // первый запрос класса -> '(' вместо данных
+  bool addNodeProcessing;   // AddNode -> только '(' (pre-check ветка [№8])
+  int triggerCls;           // перед ответом этого класса сбросить очередь событий
+  int remainingEvents;      // сколько событий ещё не сброшено
+  WORD pdoCob[8];           // COB-ID с данными в GetPDOLastData (0x38); 0 — конец списка
+  int holdCls;              // класс: запрос «замораживается» без ответа до кадра releaseCls
+  int releaseCls;           // класс-триггер: ответ на него, затем — замороженный ответ
   volatile int heldActive;  // запрос holdCls + его отмена отправлены: вызывающий ждёт внутри DLL
 
   void Reset() {
@@ -218,8 +216,7 @@ struct MockCfg {
   }
 
   // список COB-ID, для которых GetPDOLastData отдаёт «новые» данные
-  void SetPdoData(WORD c0 = 0, WORD c1 = 0, WORD c2 = 0, WORD c3 = 0, WORD c4 = 0, WORD c5 = 0,
-                  WORD c6 = 0, WORD c7 = 0) {
+  void SetPdoData(WORD c0 = 0, WORD c1 = 0, WORD c2 = 0, WORD c3 = 0, WORD c4 = 0, WORD c5 = 0, WORD c6 = 0, WORD c7 = 0) {
     pdoCob[0] = c0;
     pdoCob[1] = c1;
     pdoCob[2] = c2;

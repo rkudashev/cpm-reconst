@@ -49,6 +49,5 @@ uint16_t get_le16(const uint8_t *p, int off) {
 }
 
 uint32_t get_le32(const uint8_t *p, int off) {
-  return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) | ((uint32_t)p[off + 2] << 16) |
-         ((uint32_t)p[off + 3] << 24);
+  return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) | ((uint32_t)p[off + 2] << 16) | ((uint32_t)p[off + 3] << 24);
 }

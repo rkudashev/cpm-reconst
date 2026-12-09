@@ -9,14 +9,15 @@
 //
 // Оглавление:
 //   §К.1  кадры .................... Frame, buildFrame, markPending
-//   §К.3  приём .................... b/ rxFailed / tick / onFrame / onSdoReadSegment
+//   §К.2  конструктор и RX-поток ... ctor / startRx / stopRx / runRx / resetRx / rxFailed
+//   §К.3  приём .................... assembleFrames / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
 //                                    sendMarked / cmdVoid / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
-// ходят по проводу. Потоки тоже снаружи: RX-поток I7565CPM.cpp (§2) гоняет
-// assembleFrames()/rxFailed()/tick(); потоки EDS — EdsRunner (Eds.hpp). Время — через
-// Sys.hpp (Sys::TickMs/Sys::MsSleep).
+// ходят по проводу. Поток приёма — тоже здесь (ориг. FUN_1800035A0 был
+// потоком целиком): runRx читает link и питает фреймер. EDS-поток —
+// снаружи (EdsRunner, Eds.hpp). Время — через Sys.hpp (Sys::TickMs/Sys::MsSleep).
 //
 // Партнёр файла в оригинале: FUN_180001010..FUN_1800035A0 (ядро протокола).
 // Особенности/баги оригинала сохранены намеренно; места помечены
@@ -26,10 +27,10 @@
 #include "Protocol.hpp"
 
 #include <stdint.h>
-#include <stdio.h>      // FILE: сегментированный приём в .seg-файл
-#include <stdlib.h>     // malloc/free
-#include <string.h>     // memcpy
-#include "Sys.hpp"      // Sys::TickMs/Sys::MsSleep
+#include <stdio.h>   // FILE: сегментированный приём в .seg-файл
+#include <stdlib.h>  // malloc/free
+#include <string.h>  // memcpy
+#include "Sys.hpp"   // Sys::TickMs/Sys::MsSleep
 
 //=========================================================================//
 // §К.1 КАДРЫ                                                               //
@@ -63,8 +64,7 @@ struct Frame {
 // Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams]}.
 // idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian).
 // Возвращает полную длину кадра (LEN + 2).
-uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes,
-                    const uint8_t *params, uint16_t nParams) {
+uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams) {
   uint16_t len = (uint16_t)(1 + idBytes + nParams);
   uint16_t k = 3;
   tx[0] = FRAME_MARK;
@@ -86,17 +86,10 @@ void markPending(REQ_REC *result) {
 }
 
 //=========================================================================//
-// §К.2 КОНСТРУКТОР И ПИТАНИЕ ОТ RX-ПОТОКА                                  //
+// §К.2 КОНСТРУКТОР И RX-ПОТОК ПРИЁМА                                       //
 //=========================================================================//
 
-Protocol::Protocol(ComPort &link_)
-    : nodeId(0xFF),
-      funcTimeout(1000),
-      link(link_),
-      accLen(0),
-      state(FRAMER_SCAN),
-      rdFail(0),
-      tick5(0) {
+Protocol::Protocol(ComPort &link_) : nodeId(0xFF), funcTimeout(1000), link(link_), accLen(0), state(FRAMER_SCAN), rdFail(0), tick5(0) {
   // acc читается только после записи соответствующих байтов, но нулевой
   // старт дешевле, чем «неинициализированное поле» в статанализе (и в
   // оригинале буфер жил в нулях BSS/стека до первого использования).
@@ -122,6 +115,62 @@ void Protocol::rxFailed(void)  // неудачное чтение порта
     state = FRAMER_SCAN;
     accLen = 0;
     rdFail = 0;
+  }
+}
+
+//-------------------------------------------------------------------------//
+// RX-поток приёма: старт/стоп/тело.
+// В оригинале это была одна функция FUN_1800035A0 — тело RX-потока вместе
+// с фреймером; при реконструкции фреймер вынесен в класс, теперь и тело
+// цикла живёт здесь.
+//-------------------------------------------------------------------------//
+
+// Запуск (оригинал FUN_180003940): фреймер сбрасывается при каждом старте —
+// в оригинале его состояние было локальными переменными потока и умирало
+// вместе с ним.
+void Protocol::startRx(void) {
+  resetRx();
+  rx.start(rxEntry, this);
+}
+
+// Остановка (оригинал FUN_180001670). [отступление от оригинала]
+// Кооперативная: тело само выходит по флагу, Thread::kill дожидается выхода
+// (до ~1 мс: шаг цикла ограничен Sys::MsSleep(1) внизу runRx); оригинал
+// делал GetExitCodeThread+TerminateThread в произвольной точке — поток мог
+// писать в очереди параллельно со сбросом состояния вызывающего.
+void Protocol::stopRx(void) {
+  rx.kill();
+}
+
+bool Protocol::rxActive(void) const {
+  return !rx.idle();
+}
+
+uint32_t Protocol::rxEntry(void *p)  // трамплин под контракт ThreadFn (void*)
+{
+  static_cast<Protocol *>(p)->runRx();
+  return 0;
+}
+
+// Тело потока приёма: байты из порта -> фреймер (assembleFrames), неудачное
+// чтение -> rxFailed (сброс накопителя за 10 неудач), каждый тик —
+// диспетчеризация ISR и keepalive (tick, каждое 5-е обращение).
+void Protocol::runRx(void) {
+  uint8_t rbuf[512];
+  uint16_t n;
+
+  for (;;) {
+    // [отступление от оригинала] кооперативная остановка — см. stopRx().
+    if (rx.stopRequested())
+      return;
+
+    if (link.read(&n, rbuf) == 0)  // считали байты из com
+      assembleFrames(rbuf, n);     // собираем фреймы из массива байт
+    else
+      rxFailed();
+    tick();
+
+    Sys::MsSleep(1);
   }
 }
 
@@ -198,7 +247,9 @@ void Protocol::assembleFrames(const uint8_t *rbuf, uint16_t n) {
 // Диспетчеризация ISR по непустым очередям (порядок оригинала) + keepalive —
 // каждое 5-е обращение (оригинал: счётчик tick5 RX-потока).
 void Protocol::tick(void) {
-  if (tick5 == 0) {
+  tick5++;
+
+  if (tick5 >= 5) {
     hub.fireIsr(ISR_BOOTUP, hub.qBoot);
     hub.fireIsr(ISR_EMCY, hub.qEmcy);
     hub.fireIsr(ISR_NMTERR, hub.qNmt);
@@ -206,10 +257,11 @@ void Protocol::tick(void) {
     hub.fireIsr(ISR_WRITESDO, hub.qWsdo);
     hub.fireIsr(ISR_REMOTEPDO, hub.qRpdo);
     hub.fireIsr(ISR_RXPDO, hub.qXpdo);
+
     sendKeepAlive();
-  }
-  if (++tick5 == 5)
+
     tick5 = 0;
+  }
 }
 
 void Protocol::sendKeepAlive(void)  // оригинал FUN_1800034F0
@@ -470,8 +522,7 @@ uint16_t Protocol::cancelRequest(uint16_t cmd, uint16_t id) {
 //   CPM_Wait — ответа ещё нет; CPM_Processing — '(' (устройство занято);
 //   CPM_NoError — доставлено (данные скопированы в pData, запись сброшена);
 //   CPM_Timeout — таймаут funcTimeout.
-uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen,
-                                 uint8_t *pData) {
+uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData) {
   REQ_REC *result;
   EVT_REC *evt;
   uint8_t status;
@@ -567,8 +618,7 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
 //   Processing → cancelRequest, неудача → выход; иначе Sleep(1)
 //   Wait       → Sleep(1) если block, иначе выход
 //   Timeout и пр. → выход с кодом
-uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt,
-                                uint32_t *pLen, uint8_t *buf) {
+uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf) {
   uint8_t stScratch, bufScratch[1100];
   uint32_t lenScratch;
   uint16_t result;
@@ -609,8 +659,7 @@ uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8
 // [оригинал] результаты ComWrite и CancelRequest пробрасываются как есть
 // (ComWrite: 39/38; CancelRequest: 13 для классов без кадра отмены).
 // ignoreWriteErr: true — ошибка записи игнорируется (ScanNode, [оригинал]).
-uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd,
-                              uint16_t recId, REQ_REC *rec, bool ignoreWriteErr) {
+uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec, bool ignoreWriteErr) {
   uint16_t result, c;
   if (rec)
     markPending(rec);
@@ -626,8 +675,7 @@ uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t 
 // «Пустая» команда (без данных в ответе): pre-check → mark/TX/cancel → (block) ждём.
 // [оригинал] non-block после успешной отправки возвращает CPM_Processing (41),
 // при доставке — байт статуса устройства.
-uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params,
-                           uint16_t nParams, REQ_REC *rec, WaitMode block,
+uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block,
                            bool ignoreWriteErr) {
   uint8_t tx[1100], status;
   uint16_t n, result;
@@ -652,10 +700,8 @@ uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t 
 
 // Команда с ответом: при доставке возвращает 0 и заполняет *pSt/*pLen/data.
 // [оригинал] для не-block успешной отправки: CPM_Processing (41), *pSt = 0xFF.
-uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params,
-                           uint16_t nParams, REQ_REC *rec, WaitMode block,
-                           bool ignoreWriteErr, uint8_t *data, uint32_t *pLen,
-                           uint8_t *pSt) {
+uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block,
+                           bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt) {
   uint8_t tx[1100];
   uint16_t n, result;
 

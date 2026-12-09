@@ -8,10 +8,10 @@
 
 #include "Eds.hpp"
 
-#include <stdio.h>  // fread/fseek
-#include <stdlib.h> // strtoul/malloc
-#include <string.h> // memset/strcpy/strlen/strstr/memcpy
-#include "Sys.hpp"  // Sys::OpenFile (fopen_s на Windows / fopen на Linux)
+#include <stdio.h>   // fread/fseek
+#include <stdlib.h>  // strtoul/malloc
+#include <string.h>  // memset/strcpy/strlen/strstr/memcpy
+#include "Sys.hpp"   // Sys::OpenFile (fopen_s на Windows / fopen на Linux)
 
 void EdsInit(EDS_FILE *evt, const char *path) {
   memset(evt->path, 0, 0x100);
@@ -118,9 +118,7 @@ uint16_t EdsParseValue(EDS_FILE *evt, const char *s, uint32_t *out) {
     *out = strtoul(buf, NULL, from ? 16 : 10) + add;
     return 0;
   }
-  *out = strtoul((p[0] == '0' && p[1] == 'x') ? p + 2 : p, NULL,
-                 (p[0] == '0' && p[1] == 'x') ? 16 : 10) +
-         add;
+  *out = strtoul((p[0] == '0' && p[1] == 'x') ? p + 2 : p, NULL, (p[0] == '0' && p[1] == 'x') ? 16 : 10) + add;
   return 0;
 }
 

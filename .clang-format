@@ -7,7 +7,7 @@
 # разбивает — разбиение существующего кода делается отдельным проходом.
 BasedOnStyle: Google
 IndentWidth: 2
-ColumnLimit: 100
+ColumnLimit: 150
 SortIncludes: false                      # инклуды в смысловом порядке, не сортировать
 PointerAlignment: Right                  # uint8_t *buf (и не выводить из файла)
 DerivePointerAlignment: false
@@ -17,3 +17,5 @@ AllowShortIfStatementsOnASingleLine: false
 AllowShortLoopsOnASingleLine: false
 AllowShortEnumsOnASingleLine: false
 AllowShortCaseLabelsOnASingleLine: false
+ReflowComments: false                    # комментарии не перенабирать: текст
+                                         # оригинала (I7565CPM.h) сохраняется как есть

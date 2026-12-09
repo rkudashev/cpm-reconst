@@ -62,8 +62,7 @@ static void SdoRead(const char *what, BYTE node, WORD idx, BYTE sub, BYTE *buf, 
   WORD r;
   memset(buf, 0xCC, bufsz);
   r = g_api.SDOReadData(g_com, node, idx, sub, &len, buf, 1);
-  ApiLog("SDORead %s (0x%04X:%d) -> %d RDLen=%u data=[%s]", what, idx, sub, r, len,
-         (r == 0 || r == 25) && len <= bufsz ? HexStr(buf, (int)len) : "");
+  ApiLog("SDORead %s (0x%04X:%d) -> %d RDLen=%u data=[%s]", what, idx, sub, r, len, (r == 0 || r == 25) && len <= bufsz ? HexStr(buf, (int)len) : "");
 }
 
 // SDO-запись с логом (экспедиционная, до 4 значащих байт в tdata[8])
@@ -74,8 +73,7 @@ static void SdoWrite(const char *what, BYTE node, WORD idx, BYTE sub, DWORD len,
   memcpy(tdata, v, len < 8 ? len : 8);
   memset(rdata, 0xCC, sizeof(rdata));
   r = g_api.SDOWriteData(g_com, node, idx, sub, len, tdata, &rlen, rdata, 1);
-  ApiLog("SDOWrite %s (0x%04X:%d,%uB,[%s]) -> %d RDLen=%u RData=[%s]", what, idx, sub, len,
-         HexStr(tdata, (int)(len < 8 ? len : 8)), r, rlen,
+  ApiLog("SDOWrite %s (0x%04X:%d,%uB,[%s]) -> %d RDLen=%u RData=[%s]", what, idx, sub, len, HexStr(tdata, (int)(len < 8 ? len : 8)), r, rlen,
          (r == 0 || r == 25) && rlen <= sizeof(rdata) ? HexStr(rdata, rlen) : "");
 }
 
@@ -97,8 +95,7 @@ static void Stash(const char *what, WORD idx, BYTE sub, DWORD want) {
   (void)want;
   memset(buf, 0xCC, sizeof(buf));
   r = g_api.SDOReadData(g_com, g_node, idx, sub, &got, buf, 1);
-  ApiLog("Stash %s (0x%04X:%d) -> %d RDLen=%u data=[%s]", what, idx, sub, r, got,
-         r == 0 && got <= sizeof(buf) ? HexStr(buf, (int)got) : "");
+  ApiLog("Stash %s (0x%04X:%d) -> %d RDLen=%u data=[%s]", what, idx, sub, r, got, r == 0 && got <= sizeof(buf) ? HexStr(buf, (int)got) : "");
   s_stashIdx[s_stashN] = idx;
   s_stashSub[s_stashN] = sub;
   s_stashLen[s_stashN] = (r == 0 && got <= sizeof(buf)) ? got : 0;
@@ -263,7 +260,7 @@ static void sc_r_sdo() {
   SdoRead("Input16 #0", g_node, 0x2010, 1, buf, sizeof(buf));
   SdoRead("CfgType", g_node, 0x2400, 0, buf, sizeof(buf));
 
-  SdoRead("Missing 0x7777", g_node, 0x7777, 0, buf, sizeof(buf));  // abort/таймаут
+  SdoRead("Missing 0x7777", g_node, 0x7777, 0, buf, sizeof(buf));                 // abort/таймаут
   SdoWrite("WriteToRO", g_node, 0x1008, 0, 4, (const BYTE *)"\x30\x30\x30\x30");  // RO -> abort
 
   len = 0;
@@ -467,13 +464,11 @@ static void sc_r_pdo() {
   cnt = 0;
   memset(ids, 0xCC, sizeof(ids));
   r = g_api.GetRxPDOID(g_com, g_node, &cnt, ids, 1);
-  ApiLog("GetRxPDOID -> %d cnt=%d ids=[%s]", r, cnt,
-         r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
+  ApiLog("GetRxPDOID -> %d cnt=%d ids=[%s]", r, cnt, r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
   cnt = 0;
   memset(ids, 0xCC, sizeof(ids));
   r = g_api.GetTxPDOID(g_com, g_node, &cnt, ids, 1);
-  ApiLog("GetTxPDOID -> %d cnt=%d ids=[%s]", r, cnt,
-         r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
+  ApiLog("GetTxPDOID -> %d cnt=%d ids=[%s]", r, cnt, r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
 
   cob = (r == 0 && cnt) ? ids[0] : (WORD)(0x180 + g_node);
   r = g_api.InstallPDO(g_com, g_node, cob, 1, 1, 1);  // сторона мастера
@@ -486,8 +481,7 @@ static void sc_r_pdo() {
   entrycnt = 0xAA;
   memset(map, 0xBB, sizeof(map));
   r = g_api.GetPDOMapInfo(g_com, cob, &pdono, &rxtx, &txtype, &evt, &entrycnt, map, 1);
-  ApiLog("GetPDOMapInfo(0x%03X) -> %d no=%d RxTx=%d TxType=%d ET=%d Cnt=%d map=[%s]", cob, r, pdono,
-         rxtx, txtype, evt, entrycnt,
+  ApiLog("GetPDOMapInfo(0x%03X) -> %d no=%d RxTx=%d TxType=%d ET=%d Cnt=%d map=[%s]", cob, r, pdono, rxtx, txtype, evt, entrycnt,
          r == 0 && entrycnt <= 8 ? HexStr((BYTE *)map, entrycnt * 4) : "");
 
   r = g_api.PDOTxType(g_com, cob, 255, 1);  // 255 — значение из EDS узла
@@ -500,8 +494,7 @@ static void sc_r_pdo() {
   dlen = 0xAA;
   memset(data, 0xCC, sizeof(data));
   r = g_api.PDORemote(g_com, cob, &dlen, data, 1);  // RTR -> ответ TPDO узла
-  ApiLog("PDORemote(0x%03X) -> %d DLen=%u data=[%s]", cob, r, dlen,
-         r == 0 && dlen <= sizeof(data) ? HexStr(data, dlen) : "");
+  ApiLog("PDORemote(0x%03X) -> %d DLen=%u data=[%s]", cob, r, dlen, r == 0 && dlen <= sizeof(data) ? HexStr(data, dlen) : "");
   isnew = 0xAA;
   dlen = 0xAA;
   memset(data, 0xCC, sizeof(data));
@@ -560,8 +553,7 @@ static void sc_r_eds() {
     cnt = 0;
     memset(ids, 0xCC, sizeof(ids));
     r = g_api.GetRxPDOID(g_com, g_node, &cnt, ids, 1);
-    ApiLog("GetRxPDOID after EDS -> %d cnt=%d ids=[%s]", r, cnt,
-           r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
+    ApiLog("GetRxPDOID after EDS -> %d cnt=%d ids=[%s]", r, cnt, r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
   }
 
   StashRestore();  // узел — в состояние после EDS
@@ -594,8 +586,7 @@ static void sc_r_diag() {
 
   memset(st, 0xAA, sizeof(st));
   r = g_api.GetCANStatus(g_com, st);
-  ApiLog("GetCANStatus after scan -> %d status=[%02x %02x %02x %02x]", r, st[0], st[1], st[2],
-         st[3]);
+  ApiLog("GetCANStatus after scan -> %d status=[%02x %02x %02x %02x]", r, st[0], st[1], st[2], st[3]);
 
   RShutdown();
 }
@@ -604,8 +595,7 @@ static void sc_r_diag() {
 // Реестр сценариев реального железа (в --real ищутся только они)
 //---------------------------------------------------------------------------//
 const Scenario g_realScenarios[] = {
-    {"r_probe", sc_r_probe}, {"r_info", sc_r_info}, {"r_scan", sc_r_scan},
-    {"r_sdo", sc_r_sdo},     {"r_nmt", sc_r_nmt},   {"r_events", sc_r_events},
-    {"r_pdo", sc_r_pdo},     {"r_eds", sc_r_eds},   {"r_diag", sc_r_diag},
+    {"r_probe", sc_r_probe},   {"r_info", sc_r_info}, {"r_scan", sc_r_scan}, {"r_sdo", sc_r_sdo},   {"r_nmt", sc_r_nmt},
+    {"r_events", sc_r_events}, {"r_pdo", sc_r_pdo},   {"r_eds", sc_r_eds},   {"r_diag", sc_r_diag},
 };
 const int g_realScenarioCount = (int)(sizeof(g_realScenarios) / sizeof(g_realScenarios[0]));

@@ -6,9 +6,7 @@
 
 #include <stdlib.h>  // calloc/free
 
-ReqTable::ReqTable()
-    : pdoTbl((REQ_REC *)calloc(PDO_REC_COUNT, sizeof(REQ_REC))),
-      sdoTbl((REQ_REC *)calloc(SDO_REC_COUNT, sizeof(REQ_REC))) {
+ReqTable::ReqTable() : pdoTbl((REQ_REC *)calloc(PDO_REC_COUNT, sizeof(REQ_REC))), sdoTbl((REQ_REC *)calloc(SDO_REC_COUNT, sizeof(REQ_REC))) {
   // [оригинал CtxCreate] у свободной записи flag=0, status=DEV_EMPTY
   // (0xFF), buf=NULL; остальные поля — нули от calloc.
   for (int c = 0; pdoTbl && c < PDO_REC_COUNT; c++) {

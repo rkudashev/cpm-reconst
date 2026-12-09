@@ -70,28 +70,24 @@ static void sc_sdo_rw() {
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadData(PORT, 5, 0x0A00, 1, &rdlen, buf, 1);
-  ApiLog("SDOReadData(0x0A00,1) -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadData(0x0A00,1) -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadData(PORT, 5, 0x1017, 0, &rdlen, buf, 1);
-  ApiLog("SDOReadData(0x1017,0) -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadData(0x1017,0) -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadData(PORT, 5, 0x2000, 1, &rdlen, buf, 1);  // abort от устройства
-  ApiLog("SDOReadData(0x2000,1) abort -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadData(0x2000,1) abort -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   rdlen = 0xAAAA;
   rlen16 = 0xAAAA;
   memset(buf, 0xCC, sizeof(buf));
   tdlen = 4;
   r = g_api.SDOWriteData(PORT, 5, 0x1010, 3, tdlen, wdata, &rlen16, buf, 1);
-  ApiLog("SDOWriteData(0x1010,3,4B) -> %d RDLen=%u RData=[%s]", r, rlen16,
-         HexStr(buf, rlen16 != 0xAAAA && rlen16 ? rlen16 : 0));
+  ApiLog("SDOWriteData(0x1010,3,4B) -> %d RDLen=%u RData=[%s]", r, rlen16, HexStr(buf, rlen16 != 0xAAAA && rlen16 ? rlen16 : 0));
 
   r = g_api.SDOAbortTransmit(PORT, 5, 0x1010, 3, 0x06090002, 1);
   ApiLog("SDOAbortTransmit -> %d", r);
@@ -114,8 +110,7 @@ static void sc_sdo_processing() {
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadData(PORT, 5, 0x0A00, 1, &rdlen, buf, 1);
-  ApiLog("SDOReadData after'(' -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadData after'(' -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
@@ -125,8 +120,7 @@ static void sc_sdo_processing() {
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadData(PORT, 5, 0x0A00, 1, &rdlen, buf, 1);  // дослов принятых
-  ApiLog("SDOReadData(block=1 after) -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadData(block=1 after) -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   Shutdown();
 }
@@ -186,14 +180,12 @@ static void sc_seg_read() {
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadFile(PORT, 5, 0x2100, 2, 0, 3000, &rdlen, buf);
-  ApiLog("SDOReadFile(0,3000) -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadFile(0,3000) -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   rdlen = 0;
   memset(buf, 0, sizeof(buf));
   r = g_api.SDOReadFile(PORT, 5, 0x2100, 2, 2990, 100, &rdlen, buf);
-  ApiLog("SDOReadFile(2990,100) -> %d RDLen=%u RData=[%s]", r, rdlen,
-         HexStr(buf, rdlen ? (int)rdlen : 0));
+  ApiLog("SDOReadFile(2990,100) -> %d RDLen=%u RData=[%s]", r, rdlen, HexStr(buf, rdlen ? (int)rdlen : 0));
 
   rdlen = 0;
   r = g_api.SDOReadFile(PORT, 5, 0x2222, 1, 0, 100, &rdlen, buf);  // нет файла
@@ -223,8 +215,7 @@ static void sc_pdo_fast() {
   dlen = 0xAA;
   memset(buf, 0, sizeof(buf));
   r = g_api.PDORemote(PORT, 0x185, (BYTE *)&dlen, buf, 1);
-  ApiLog("PDORemote(0x185) -> %d DLen=%u Data=[%s]", r, dlen,
-         HexStr(buf, dlen != 0xAA && dlen ? dlen : 0));
+  ApiLog("PDORemote(0x185) -> %d DLen=%u Data=[%s]", r, dlen, HexStr(buf, dlen != 0xAA && dlen ? dlen : 0));
 
   r = g_api.PDORemote_Fast(PORT, 0x185);
   ApiLog("PDORemote_Fast(0x185) -> %d", r);
@@ -253,16 +244,14 @@ static void sc_pdo_info() {
   entrycnt = 0xAA;
   memset(map, 0xBB, sizeof(map));
   r = g_api.GetPDOMapInfo(PORT, 0x185, &pdono, &rxtx, &txtype, &evt, &entrycnt, map, 1);
-  ApiLog("GetPDOMapInfo(0x185) -> %d PDONo=%d RxTx=%d TxType=%d ET=%d Cnt=%d Map=[%s]", r, pdono,
-         rxtx, txtype, evt, entrycnt,
+  ApiLog("GetPDOMapInfo(0x185) -> %d PDONo=%d RxTx=%d TxType=%d ET=%d Cnt=%d Map=[%s]", r, pdono, rxtx, txtype, evt, entrycnt,
          HexStr((BYTE *)map, entrycnt != 0xAA && entrycnt ? entrycnt * 4 : 0));  // [№1] таймаут
 
   isnew[0] = 0xAA;
   dlen[0] = 0xAA;
   memset(data, 0xCC, sizeof(data));
   r = g_api.GetPDOLastData(PORT, 0x185, &isnew[0], &dlen[0], data, 1);
-  ApiLog("GetPDOLastData(0x185) -> %d isNew=%d DLen=%u Data=[%s]", r, isnew[0], dlen[0],
-         HexStr(data, dlen[0] != 0xAA && dlen[0] ? dlen[0] : 0));
+  ApiLog("GetPDOLastData(0x185) -> %d isNew=%d DLen=%u Data=[%s]", r, isnew[0], dlen[0], HexStr(data, dlen[0] != 0xAA && dlen[0] ? dlen[0] : 0));
 
   isnew[0] = 0xAA;
   dlen[0] = 0xAA;
@@ -274,8 +263,8 @@ static void sc_pdo_info() {
   memset(dlen, 0xAA, sizeof(dlen));
   memset(data, 0xCC, sizeof(data));
   r = g_api.GetMultiPDOData(PORT, 3, cobs, isnew, dlen, data, 1);
-  ApiLog("GetMultiPDOData(3) -> %d isNew=[%d %d %d] dlen=[%d %d %d] Data=[%s]", r, isnew[0],
-         isnew[1], isnew[2], dlen[0], dlen[1], dlen[2], HexStr(data, r == 0 ? 4 + 5 + 6 : 0));
+  ApiLog("GetMultiPDOData(3) -> %d isNew=[%d %d %d] dlen=[%d %d %d] Data=[%s]", r, isnew[0], isnew[1], isnew[2], dlen[0], dlen[1], dlen[2],
+         HexStr(data, r == 0 ? 4 + 5 + 6 : 0));
 
   r = g_api.SetPDORemotePolling(PORT, 2, cobs, 100, 1);
   ApiLog("SetPDORemotePolling(2,100ms) -> %d", r);
@@ -283,14 +272,12 @@ static void sc_pdo_info() {
   cnt = 0xAA;
   memset(ids, 0xCC, sizeof(ids));
   r = g_api.GetRxPDOID(PORT, 5, &cnt, ids, 1);
-  ApiLog("GetRxPDOID -> %d cnt=%d ids=[%s]", r, cnt,
-         HexStr((BYTE *)ids, cnt != 0xAA && cnt ? cnt * 2 : 0));
+  ApiLog("GetRxPDOID -> %d cnt=%d ids=[%s]", r, cnt, HexStr((BYTE *)ids, cnt != 0xAA && cnt ? cnt * 2 : 0));
 
   cnt = 0xAA;
   memset(ids, 0xCC, sizeof(ids));
   r = g_api.GetTxPDOID(PORT, 5, &cnt, ids, 1);
-  ApiLog("GetTxPDOID -> %d cnt=%d ids=[%s]", r, cnt,
-         HexStr((BYTE *)ids, cnt != 0xAA && cnt ? cnt * 2 : 0));
+  ApiLog("GetTxPDOID -> %d cnt=%d ids=[%s]", r, cnt, HexStr((BYTE *)ids, cnt != 0xAA && cnt ? cnt * 2 : 0));
 
   (void)i;
   Shutdown();
@@ -429,8 +416,7 @@ static void sc_sync_misc() {
   memset(tmo, 0xBB, sizeof(tmo));
   memset(tms, 0xCC, sizeof(tms));
   r = g_api.GetCyclicSYNCInfo(PORT, cob, tmo, tms, 1);
-  ApiLog("GetCyclicSYNCInfo -> %d cob=[%04x %04x %04x] tmo=[%d %d] tms=[%u %u]", r, cob[0], cob[1],
-         cob[2], tmo[0], tmo[1], tms[0], tms[1]);
+  ApiLog("GetCyclicSYNCInfo -> %d cob=[%04x %04x %04x] tmo=[%d %d] tms=[%u %u]", r, cob[0], cob[1], cob[2], tmo[0], tmo[1], tms[0], tms[1]);
 
   memset(st, 0xAA, sizeof(st));
   r = g_api.GetCANStatus(PORT, st);
@@ -532,8 +518,8 @@ static void sc_events() {
 
   wlen = 0xAA;
   r = g_api.GetMasterWriteSDOEvent(&port, &idx, &sub, &wlen, data);
-  ApiLog("GetMasterWriteSDOEvent -> %d port=%d idx=0x%04x sub=%d len=%d d=[%s]", r, port, idx, sub,
-         wlen, HexStr(data, wlen != 0xAA && wlen ? wlen : 0));
+  ApiLog("GetMasterWriteSDOEvent -> %d port=%d idx=0x%04x sub=%d len=%d d=[%s]", r, port, idx, sub, wlen,
+         HexStr(data, wlen != 0xAA && wlen ? wlen : 0));
   r = g_api.GetMasterWriteSDOEvent(&port, &idx, &sub, &wlen, data);
   ApiLog("GetMasterWriteSDOEvent(empty) -> %d", r);
 
@@ -545,8 +531,7 @@ static void sc_events() {
 
   wlen = 0xAA;
   r = g_api.GetMasterRxPDOEvent(&port, &cob, &wlen, data);
-  ApiLog("GetMasterRxPDOEvent -> %d port=%d cob=0x%04x len=%d d=[%s]", r, port, cob, wlen,
-         HexStr(data, wlen != 0xAA && wlen ? wlen : 0));
+  ApiLog("GetMasterRxPDOEvent -> %d port=%d cob=0x%04x len=%d d=[%s]", r, port, cob, wlen, HexStr(data, wlen != 0xAA && wlen ? wlen : 0));
   r = g_api.GetMasterRxPDOEvent(&port, &cob, &wlen, data);
   ApiLog("GetMasterRxPDOEvent(empty) -> %d", r);
 
@@ -744,10 +729,8 @@ static void LogPdoMap(const char *what, WORD cobid) {
 
   memset(map, 0xBB, sizeof(map));
   r = g_api.GetPDOMapInfo(PORT, cobid, &pdono, &rxtx, &txtype, &evt, &entrycnt, map, 1);
-  ApiLog(
-      "%s: GetPDOMapInfo(0x%03X) -> %d no=%d RxTx=%d TxType=%d EventTimer=%d EntryCnt=%d map=[%s]",
-      what, cobid, r, pdono, rxtx, txtype, evt, entrycnt,
-      r == 0 && entrycnt <= 8 ? HexStr((BYTE *)map, entrycnt * 4) : "");
+  ApiLog("%s: GetPDOMapInfo(0x%03X) -> %d no=%d RxTx=%d TxType=%d EventTimer=%d EntryCnt=%d map=[%s]", what, cobid, r, pdono, rxtx, txtype, evt,
+         entrycnt, r == 0 && entrycnt <= 8 ? HexStr((BYTE *)map, entrycnt * 4) : "");
 }
 
 // [NodeScan.SetNodeObjectTree] чтение объекта узла после AddNode/EDS_Load:
@@ -764,14 +747,12 @@ static void ReadNodeObjectTree(BYTE node, BYTE isEds) {
     memset(data, 0xCC, sizeof(data));
     len = 0;
     r = g_api.SDOReadData(PORT, node, 0x1008, 0, &len, data, 1);
-    ApiLog("SDOReadData(%d,0x1008,0) name -> %d RDLen=%u data=[%s]", node, r, len,
-           r == 0 && len <= sizeof(data) ? HexStr(data, (int)len) : "");
+    ApiLog("SDOReadData(%d,0x1008,0) name -> %d RDLen=%u data=[%s]", node, r, len, r == 0 && len <= sizeof(data) ? HexStr(data, (int)len) : "");
     for (k = 0; k < 4; k++) {
       memset(data, 0xCC, sizeof(data));
       len = 0;
       r = g_api.SDOReadData(PORT, node, mapIdx[k], 0, &len, data, 1);
-      ApiLog("SDOReadData(%d,0x%04X,0) map -> %d RDLen=%u cnt=%d", node, mapIdx[k], r, len,
-             r == 0 && len ? data[0] : -1);
+      ApiLog("SDOReadData(%d,0x%04X,0) map -> %d RDLen=%u cnt=%d", node, mapIdx[k], r, len, r == 0 && len ? data[0] : -1);
     }
   }
 
@@ -785,16 +766,14 @@ static void ReadNodeObjectTree(BYTE node, BYTE isEds) {
   cnt = 0;
   memset(ids, 0xCC, sizeof(ids));
   r = g_api.GetRxPDOID(PORT, node, &cnt, ids, 1);
-  ApiLog("GetRxPDOID(%d) -> %d cnt=%d ids=[%s]", node, r, cnt,
-         r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
+  ApiLog("GetRxPDOID(%d) -> %d cnt=%d ids=[%s]", node, r, cnt, r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
   for (i = 0; r == 0 && i < cnt; i++)
     LogPdoMap("  RxPDO", ids[i]);
 
   cnt = 0;
   memset(ids, 0xCC, sizeof(ids));
   r = g_api.GetTxPDOID(PORT, node, &cnt, ids, 1);
-  ApiLog("GetTxPDOID(%d) -> %d cnt=%d ids=[%s]", node, r, cnt,
-         r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
+  ApiLog("GetTxPDOID(%d) -> %d cnt=%d ids=[%s]", node, r, cnt, r == 0 && cnt <= 50 ? HexStr((BYTE *)ids, cnt * 2) : "");
   for (i = 0; r == 0 && i < cnt; i++)
     LogPdoMap("  TxPDO", ids[i]);
 }
@@ -804,8 +783,7 @@ static void ReadNodeObjectTree(BYTE node, BYTE isEds) {
 //     InitMaster для всех 8 скоростей, ISR после успешного init, ошибка и повтор
 //---------------------------------------------------------------------------//
 static void sc_u_connect() {
-  static const DWORD funByBaud[8] = {4500, 4000, 3500, 3000,
-                                     2500, 2000, 1500, 1000};  // (7-baud)*500+1000
+  static const DWORD funByBaud[8] = {4500, 4000, 3500, 3000, 2500, 2000, 1500, 1000};  // (7-baud)*500+1000
   WORD r, ver;
   BYTE baud;
   DWORD t0, dt;
@@ -823,8 +801,7 @@ static void sc_u_connect() {
   ver = 0xAAAA;
   r = g_api.GetFirmwareVersion(PORT, &ver, 1);
   dt = GetTickCount() - t0;
-  ApiLog("GetFirmwareVersion silent -> %d ver=0x%04x, ждали ~%u мс (просили 3000 ДО InitMaster)", r,
-         ver, (unsigned)(dt / 1000 * 1000));
+  ApiLog("GetFirmwareVersion silent -> %d ver=0x%04x, ждали ~%u мс (просили 3000 ДО InitMaster)", r, ver, (unsigned)(dt / 1000 * 1000));
   g_cfg.silent[5] = false;
   Shutdown();  // Btn_Del "<"
 
@@ -984,8 +961,7 @@ static void sc_u_addnode() {
 //---------------------------------------------------------------------------//
 static void sc_u_slave_test() {
   /* TestFlag 1..12: [1000],[1005],[1008],[1014]:0; [1400..1403]:1; [1800..1803]:1 */
-  static const WORD tIdx[12] = {0x1000, 0x1005, 0x1008, 0x1014, 0x1400, 0x1401,
-                                0x1402, 0x1403, 0x1800, 0x1801, 0x1802, 0x1803};
+  static const WORD tIdx[12] = {0x1000, 0x1005, 0x1008, 0x1014, 0x1400, 0x1401, 0x1402, 0x1403, 0x1800, 0x1801, 0x1802, 0x1803};
   static const BYTE tSub[12] = {0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1};
   BYTE node = 7, data[256];  // byte[256] в Timer_Test_Tick
   WORD r, i;
@@ -1003,10 +979,7 @@ static void sc_u_slave_test() {
   r = NbAddNode();
   ApiLog("AddNode(%d,mode=2,block=0) -> %d", node, r);
   r = PollNb(NbAddNode);
-  ApiLog("AddNode(%d) poll -> %d%s", node, r,
-         r == 0    ? "  RemoveNode=1"
-         : r == 10 ? "  NodeExist, RemoveNode=0"
-                   : "  \"Err: Node Add Error = N\"");
+  ApiLog("AddNode(%d) poll -> %d%s", node, r, r == 0 ? "  RemoveNode=1" : r == 10 ? "  NodeExist, RemoveNode=0" : "  \"Err: Node Add Error = N\"");
 
   for (i = 0; i < 12; i++) {  // один шаг на тик таймера
     memset(data, 0xCC, sizeof(data));
@@ -1032,8 +1005,7 @@ static void sc_u_slave_test() {
 static void sc_u_nmt() {
   /* Combo_State: Pre-operational, Operational, Stop, Reset Node, Reset Communication */
   static const BYTE states[5] = {128, 1, 2, 129, 130};
-  static const char *stName[5] = {"Pre-operational", "Operational", "Node Stop", "Reset Node",
-                                  "Reset Communication"};
+  static const char *stName[5] = {"Pre-operational", "Operational", "Node Stop", "Reset Node", "Reset Communication"};
   BYTE state;
   WORD r;
   int i;
@@ -1095,8 +1067,7 @@ static void LogCyclicSync(const char *what) {
   r = g_api.GetCyclicSYNCInfo(PORT, cob, timer, times, 1);
   ApiLog("%s: GetCyclicSYNCInfo -> %d", what, r);
   for (i = 0; i < 5; i++)
-    ApiLog("  [%d] Cob ID = %04X , Timer = %d , Times = %u%s", i, cob[i], timer[i], times[i],
-           cob[i] != 0 && times[i] == 0 ? "  Continuous" : "");
+    ApiLog("  [%d] Cob ID = %04X , Timer = %d , Times = %u%s", i, cob[i], timer[i], times[i], cob[i] != 0 && times[i] == 0 ? "  Continuous" : "");
 }
 
 static void sc_u_sync_emcy() {
@@ -1159,8 +1130,7 @@ static void sc_u_pdo_edit() {
 
   // «Add >»: EntryData = index<<16 | sub<<8 | len; всего до 8 записей
   for (e = 1; e <= 8; e++) {
-    r = g_api.DynamicPDO(PORT, 7, 0x205, 0, e, ((DWORD)(0x6000 + e) << 16) | ((DWORD)e << 8) | 8,
-                         1);
+    r = g_api.DynamicPDO(PORT, 7, 0x205, 0, e, ((DWORD)(0x6000 + e) << 16) | ((DWORD)e << 8) | 8, 1);
     ApiLog("DynamicPDO(7,0x205,rpdo,e%d) -> %d", e, r);
   }
   LogPdoMap("8 entries", 0x205);
@@ -1199,8 +1169,7 @@ static void sc_u_pdo_edit() {
   dlen = 0xAA;
   memset(rdata, 0xCC, sizeof(rdata));
   r = g_api.PDORemote(PORT, 0x185, &dlen, rdata, 1);
-  ApiLog("PDORemote(0x185) -> %d DLen=%u data=[%s]", r, dlen,
-         r == 0 && dlen <= sizeof(rdata) ? HexStr(rdata, dlen) : "");
+  ApiLog("PDORemote(0x185) -> %d DLen=%u data=[%s]", r, dlen, r == 0 && dlen <= sizeof(rdata) ? HexStr(rdata, dlen) : "");
 
   // [Timer_CheckEvent_Tick] автопросмотр TxPDO: один COB-ID за тик, буфер byte[8]
   isnew = 0xAA;
@@ -1227,10 +1196,8 @@ static void sc_u_pdo_edit() {
 //---------------------------------------------------------------------------//
 static BYTE EV_U_NMT1[] = {0x40, 0x00, 0x00, EVTM_NMTERR, 3, 2};  // mode 2 -> Heartbeat Fail
 static BYTE EV_U_NMT2[] = {0x40, 0x00, 0x00, EVTM_NMTERR, 4, 1};  // mode 1 -> Node Guarding Fail
-static BYTE EV_U_EMCY1[] = {0x40, 0x00, 0x00, EVTM_EMCY, 7,    0x11, 0x22,
-                            0x33, 0x44, 0x55, 0x66,      0x77, 0x88};
-static BYTE EV_U_EMCY2[] = {0x40, 0x00, 0x00, EVTM_EMCY, 9,    0x01, 0x02,
-                            0x03, 0x04, 0x05, 0x06,      0x07, 0x08};
+static BYTE EV_U_EMCY1[] = {0x40, 0x00, 0x00, EVTM_EMCY, 7, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+static BYTE EV_U_EMCY2[] = {0x40, 0x00, 0x00, EVTM_EMCY, 9, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08};
 
 static volatile LONG s_nmtCnt, s_emcyCnt;
 static BYTE s_nmtQ[8][3], s_emcyQ[8][10];
@@ -1298,8 +1265,7 @@ static void sc_u_isr_queue() {
   n = s_nmtCnt;
   ApiLog("PollingNMTEvent: %d событие(я)", (int)n);
   for (i = 0; i < n && i < 8; i++)
-    ApiLog("  node=%d mode=%d -> %s", s_nmtQ[i][1], s_nmtQ[i][2],
-           s_nmtQ[i][2] == 1 ? "Node Guarding Fail" : "Heartbeat Fail");
+    ApiLog("  node=%d mode=%d -> %s", s_nmtQ[i][1], s_nmtQ[i][2], s_nmtQ[i][2] == 1 ? "Node Guarding Fail" : "Heartbeat Fail");
   n = s_emcyCnt;
   ApiLog("PollingEMCYEvent: %d событие(я)", (int)n);
   for (i = 0; i < n && i < 8; i++)
@@ -1377,15 +1343,13 @@ static void sc_u_sdo_tab() {
   rdlen = 0;
   memset(rdata, 0xCC, sizeof(rdata));
   r = g_api.SDOReadData(PORT, 7, 0x1000, 0, &rdlen, rdata, 1);
-  ApiLog("Read 1000-00 -> %d%s [%s]", r, SdoVerdict(r),
-         (r == 0 || r == 25) && rdlen <= sizeof(rdata) ? HexStr(rdata, (int)rdlen) : "");
+  ApiLog("Read 1000-00 -> %d%s [%s]", r, SdoVerdict(r), (r == 0 || r == 25) && rdlen <= sizeof(rdata) ? HexStr(rdata, (int)rdlen) : "");
 
   // Устройство ответило abort
   rdlen = 0;
   memset(rdata, 0xCC, sizeof(rdata));
   r = g_api.SDOReadData(PORT, 7, 0x2000, 1, &rdlen, rdata, 1);
-  ApiLog("Read 2000-01 -> %d%s [%s]", r, SdoVerdict(r),
-         (r == 0 || r == 25) && rdlen <= sizeof(rdata) ? HexStr(rdata, (int)rdlen) : "");
+  ApiLog("Read 2000-01 -> %d%s [%s]", r, SdoVerdict(r), (r == 0 || r == 25) && rdlen <= sizeof(rdata) ? HexStr(rdata, (int)rdlen) : "");
 
   // [Btn_SDOWrite] «Write data (Hex)» по умолчанию «00 00 00 00» -> 4 байта
   memset(wdata, 0, sizeof(wdata));
@@ -1424,15 +1388,14 @@ static void sc_u_sdo_tab() {
 //===========================================================================//
 
 // [страницы устройств] SDOWriteData: TData byte[4], RData byte[100]
-static WORD DevWrite(BYTE node, WORD index, BYTE sub, DWORD len, BYTE b0, BYTE b1, BYTE b2,
-                     BYTE b3) {
+static WORD DevWrite(BYTE node, WORD index, BYTE sub, DWORD len, BYTE b0, BYTE b1, BYTE b2, BYTE b3) {
   BYTE tdata[4] = {b0, b1, b2, b3};
   BYTE rdata[100];
   WORD rlen = 0, r;
   memset(rdata, 0xCC, sizeof(rdata));
   r = g_api.SDOWriteData(PORT, node, index, sub, len, tdata, &rlen, rdata, 1);
-  ApiLog("SDOWriteData(%d,0x%04X:%d,%uB,[%s]) -> %d%s", node, index, sub, (unsigned)len,
-         HexStr(tdata, len < 4 ? (int)len : 4), r, r ? "  \"Error\"" : "");
+  ApiLog("SDOWriteData(%d,0x%04X:%d,%uB,[%s]) -> %d%s", node, index, sub, (unsigned)len, HexStr(tdata, len < 4 ? (int)len : 4), r,
+         r ? "  \"Error\"" : "");
   return r;
 }
 
@@ -1455,8 +1418,7 @@ static void DevPdoTick(const char *what, WORD cob) {
   WORD r;
   memset(data, 0xCC, sizeof(data));
   r = g_api.GetPDOLastData(PORT, cob, &isnew, &dlen, data, 1);
-  ApiLog("%s: GetPDOLastData(0x%03X) -> %d IsNew=%d%s [%s]", what, cob, r, isnew,
-         r == 0 && isnew != 0 && isnew != 0xFF ? "  обновление" : "",
+  ApiLog("%s: GetPDOLastData(0x%03X) -> %d IsNew=%d%s [%s]", what, cob, r, isnew, r == 0 && isnew != 0 && isnew != 0xFF ? "  обновление" : "",
          r == 0 && isnew != 0 && isnew != 0xFF && dlen <= sizeof(data) ? HexStr(data, dlen) : "");
 }
 
@@ -1556,8 +1518,7 @@ static void sc_u_device_io() {
 //     один «тик» опроса измерений (float32 LE, sub до 30), настройки, «save»
 //---------------------------------------------------------------------------//
 static void sc_u_pm_meter() {
-  static const WORD measIdx[10] = {0x3200, 0x3201, 0x3202, 0x3203, 0x3204,
-                                   0x3205, 0x3206, 0x3207, 0x3208, 0x3209};
+  static const WORD measIdx[10] = {0x3200, 0x3201, 0x3202, 0x3203, 0x3204, 0x3205, 0x3206, 0x3207, 0x3208, 0x3209};
   WORD r, i, m;
   BYTE sub;
 
@@ -1733,8 +1694,9 @@ static void sc_ctx2() {
   typedef WORD(CALLBACK * F_CreateCtx)(void **);
   typedef WORD(CALLBACK * F_DestroyCtx)(void *);
   typedef WORD(CALLBACK * F_InitMaster)(void *, BYTE, BYTE, BYTE, BYTE);
-  typedef WORD(CALLBACK * F_GetMasterMode)(void *, BYTE, BYTE *, BYTE);
-  typedef WORD(CALLBACK * F_GetFirmwareVersion)(void *, BYTE, WORD *, BYTE);
+  // [рефакторинг] номер порта передаёт только InitMaster; остальные — без него
+  typedef WORD(CALLBACK * F_GetMasterMode)(void *, BYTE *, BYTE);
+  typedef WORD(CALLBACK * F_GetFirmwareVersion)(void *, WORD *, BYTE);
 
   HMODULE h;
   F_CreateCtx create;
@@ -1768,14 +1730,14 @@ static void sc_ctx2() {
   r = g_api.GetFirmwareVersion(PORT, &ver, 1);
   ApiLog("ctx2: A GetFirmwareVersion -> %d ver=0x%04X", r, ver);
 
-  // Фаза 2: B без привязки — guards работают на чужой контекст.
+  // Фаза 2: B без привязки — guard «порт не привязан».
   // [мок] параллельные сессии недетерминированы (одно устройство на все
   // порты), поэтому B проверяется только на DLL-стороне, без InitMaster.
+  // [рефакторинг] «чужого порта» больше нет: номер принимает только
+  // InitMaster, непривязанный контекст отвечает 7 на любой вызов.
   mode = 0xAA;
-  r = getMode(b, 2, &mode, 1);
-  ApiLog("ctx2: B GetMasterMode(2) unbound -> %d (7 = порт не привязан)", r);
-  r = getMode(b, 1, &mode, 1);
-  ApiLog("ctx2: B GetMasterMode(1) чужой порт -> %d (7)", r);
+  r = getMode(b, &mode, 1);
+  ApiLog("ctx2: B GetMasterMode unbound -> %d (7 = порт не привязан)", r);
 
   // Фаза 3: уничтожение B не задевает A
   r = destroy(b);
@@ -1792,7 +1754,7 @@ static void sc_ctx2() {
   r = initMaster(b, 2, 0, 3, 1);  // полный цикл: handshake + мастер
   ApiLog("ctx2: B2 InitMaster(2, node=0) -> %d", r);
   ver = 0;
-  r = getVer(b, 2, &ver, 1);
+  r = getVer(b, &ver, 1);
   ApiLog("ctx2: B2 GetFirmwareVersion -> %d ver=0x%04X", r, ver);
   r = destroy(b);
   ApiLog("ctx2: DestroyContext(B2) -> %d", r);

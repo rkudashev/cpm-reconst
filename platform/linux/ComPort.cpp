@@ -1,29 +1,27 @@
 //=========================================================================//
 // ТРАНСПОРТ: ОДИН COM-ПОРТ — LINUX (реализация)                            //
 //=========================================================================//
-// Открытие/закрытие порта и обмен кадрами ':'/LEN на termios. RX-поток
-// здесь только стартуется/останавливается (семантика — в Thread.cpp);
-// уровень протокола живёт в Protocol.cpp и получает байты через
-// read()/write(). Аналоги: OpenCom FUN_180002940, CloseCom FUN_1800028F0,
+// Открытие/закрытие порта и обмен кадрами ':'/LEN на termios. Класс
+// пассивен: RX-поток приёма живёт в Protocol (rx/runRx) и получает байты
+// через read()/write(). Аналоги: OpenCom FUN_180002940, CloseCom FUN_1800028F0,
 // ComWrite/ComRead (39/38/14 при ошибках). Партнёр по порту —
 // platform/win/ComPort.cpp (Win32 Comm API, поведение оригинала).
 
 #include "ComPort.hpp"
 
-#include <stdio.h>   // sprintf
+#include <stdio.h>     // sprintf
 #include "I7565CPM.h"  // коды ошибок CPM_ComPortErr/OpenComErr/SendCmdErr/...
 
 #include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
 
-// Платформенное состояние порта: дескриптор и RX-поток не покидают этот
-// файл ни в каком виде (в заголовке — только неполный Impl*).
+// Платформенное состояние порта: дескриптор не покидает этот файл ни
+// в каком виде (в заголовке — только неполный Impl*).
 class ComPort::Impl {
  public:
   uint8_t portNo;  // номер порта 1..255; 0 = не привязан (ориг.: slot)
   int fd;          // дескриптор /dev/ttySN; -1 = не привязан
-  Thread rx;       // RX-поток
 };
 
 // DWORD-скорость -> константа termios (на Linux B* не равны числу бод).
@@ -31,15 +29,24 @@ class ComPort::Impl {
 // DLL всегда вызывает open(..., 0xE1000) = 921600.
 static speed_t baudConstant(uint32_t baud) {
   switch (baud) {
-    case 9600: return B9600;
-    case 19200: return B19200;
-    case 38400: return B38400;
-    case 57600: return B57600;
-    case 115200: return B115200;
-    case 230400: return B230400;
-    case 460800: return B460800;
-    case 921600: return B921600;
-    default: return 0;
+    case 9600:
+      return B9600;
+    case 19200:
+      return B19200;
+    case 38400:
+      return B38400;
+    case 57600:
+      return B57600;
+    case 115200:
+      return B115200;
+    case 230400:
+      return B230400;
+    case 460800:
+      return B460800;
+    case 921600:
+      return B921600;
+    default:
+      return 0;
   }
 }
 
@@ -50,7 +57,7 @@ ComPort::ComPort() : impl(new Impl) {
 
 ComPort::~ComPort() {
   if (impl->portNo != 0)
-    close();  // RAII: отвязать и ::close (RX-поток остановит ~Thread)
+    close();  // RAII: отвязать и ::close
   delete impl;
 }
 
@@ -128,31 +135,8 @@ uint16_t ComPort::read(uint16_t *len, void *buf)  // аналог ComRead: до 
 {
   ssize_t n = ::read(impl->fd, buf, 0x200);
   *len = 0;
-  if (n <= 0)  // ошибка или EAGAIN/0 байт — «нет данных», как в оригинале (14)
+  if (n <= 0)               // ошибка или EAGAIN/0 байт — «нет данных», как в оригинале (14)
     return CPM_CmdReceErr;  // 0x0E = 14
   *len = (uint16_t)n;
   return 0;
-}
-
-//-------------------------------------------------------------------------//
-// Общие для обеих платформ методы (обёртки над Thread). Чтобы не иметь
-// третьего файла, продублированы в win/linux вариантах буквально.
-//-------------------------------------------------------------------------//
-
-void ComPort::startRx(ThreadFn fn, void *param)
-{
-  impl->rx.start(fn, param);
-}
-
-void ComPort::killRx(void)
-{
-  impl->rx.kill();
-}
-
-bool ComPort::rxActive(void) const {
-  return !impl->rx.idle();
-}
-
-bool ComPort::rxStopRequested(void) const {
-  return impl->rx.stopRequested();
 }

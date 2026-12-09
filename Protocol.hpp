@@ -16,15 +16,17 @@
 //   события/ISR/очереди ............ EventHub.hpp/.cpp    (EVT_REC, ISR, Q*, EventHub)
 //   §К.1  кадры .................... Frame, buildFrame, markPending (Protocol.cpp)
 //   §К.2  class Protocol — карта (здесь)
-//   §К.3  приём .................... b/ rxFailed / tick / onFrame / onSdoReadSegment
+//   §К.3  приём и RX-поток ......... startRx / stopRx / rxActive / runRx /
+//                                    assembleFrames / rxFailed / tick / onFrame / onSdoReadSegment
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
 //                                    sendMarked / cmdVoid / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
-// ходят по проводу. Потоки тоже снаружи: RX-поток I7565CPM.cpp (§2) гоняет
-// assembleFrames()/rxFailed()/tick(); потоки EDS — EdsRunner (Eds.hpp). Время — через
-// Sys.hpp (Sys::TickMs/Sys::MsSleep). Windows-типов здесь нет, кроме тех, что приходят
-// из ComPort.hpp (внутри — Thread.hpp).
+// ходят по проводу. RX-поток приёма — тоже здесь (ориг. FUN_1800035A0 был
+// потоком целиком): runRx читает link и питает фреймер; старт/стоп —
+// startRx/stopRx. EDS-поток остаётся снаружи (EdsRunner, Eds.hpp): ему
+// нужен контекст и экспортируемые API. Время — через Sys.hpp
+// (Sys::TickMs/Sys::MsSleep). Windows-типов здесь нет.
 //
 // Партнёр файла в оригинале: FUN_180001010..FUN_1800035A0 (ядро протокола).
 // Особенности/баги оригинала сохранены намеренно; места помечены
@@ -32,12 +34,13 @@
 //*****************************************************************************
 
 #include <stdint.h>
-#include "I7565CPM.h"   // коды ошибок CPM_*
-#include "Sys.hpp"      // Sys::TickMs/Sys::MsSleep
-#include "ComPort.hpp"  // транспорт: class ComPort
+#include "I7565CPM.h"        // коды ошибок CPM_*
+#include "Sys.hpp"           // Sys::TickMs/Sys::MsSleep
+#include "ComPort.hpp"       // транспорт: class ComPort
 #include "ProtocolDefs.hpp"  // словарь протокола: константы, CpmCmd, WaitMode
-#include "ReqTable.hpp"  // REQ_REC + таблицы записей
-#include "EventHub.hpp"  // EVT_REC, ISR, очереди + EventHub
+#include "ReqTable.hpp"      // REQ_REC + таблицы записей
+#include "EventHub.hpp"      // EVT_REC, ISR, очереди + EventHub
+#include "Thread.hpp"        // поток приёма
 
 //-------------------------------------------------------------------------
 // §К.1 КАДРЫ (реализация в Protocol.cpp)
@@ -46,8 +49,7 @@
 // Собрать кадр {':', LEN, cmd, id[idBytes], params[nParams]}.
 // idBytes: 0 — без id, 1 — node-id, 2 — COB-ID (little-endian).
 // Возвращает полную длину кадра (LEN + 2).
-uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes,
-                    const uint8_t *params, uint16_t nParams);
+uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams);
 
 // Пометить запись как «запрос в полёте».
 void markPending(REQ_REC *result);
@@ -61,32 +63,29 @@ class Protocol {
   explicit Protocol(ComPort &link);
 
   // --- состояние мастера, видимое экспортам ---
-  uint8_t nodeId;  // 0xFF = не инициализирован (ориг. 0x180530578[8])
+  uint8_t nodeId;        // 0xFF = не инициализирован (ориг. 0x180530578[8])
   uint32_t funcTimeout;  // таймаут ожидания, мс; по умолчанию 1000 (ориг. 0x180530580[8])
-  ReqTable req;  // таблицы записей ожидания
-  EventHub hub;  // события, ISR, очереди
+  ReqTable req;          // таблицы записей ожидания
+  EventHub hub;          // события, ISR, очереди
 
-  // --- питание от транспорта (вызывает RX-поток I7565CPM.cpp) ---
-  // Сброс фреймера: при каждом старте RX-потока (в оригинале состояние было
-  // локальными переменными потока и умирало вместе с ним).
-  void resetRx(void);
-  void assembleFrames(const uint8_t *rbuf, uint16_t n);  // байты из порта -> фреймер
-  void rxFailed(void);                         // неудачное чтение порта
-  void tick(void);  // диспетчеризация ISR + keepalive (каждое 5-е обращение)
+  // --- RX-поток приёма ---
+  // Запуск: сбрасывает фреймер и стартует поток (ориг. FUN_180003940; в
+  // оригинале состояние было локальными переменными потока и умирало вместе
+  // с ним). Остановка: кооперативная — тело само выходит по флагу, join
+  // до ~1 мс (ориг. FUN_180001670; [отступление от оригинала] было
+  // GetExitCodeThread+TerminateThread в произвольной точке).
+  void startRx(void);
+  void stopRx(void);
+  bool rxActive(void) const;  // поток приёма запущен
 
   // --- ядро команды (вызывают экспортируемые функции) ---
-  uint16_t checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen,
-                         uint8_t *pData);
+  uint16_t checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData);
   uint16_t cancelRequest(uint16_t cmd, uint16_t id);
-  uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen,
-                        uint8_t *buf);
-  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId,
-                      REQ_REC *rec, bool ignoreWriteErr);
-  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
-                   REQ_REC *rec, WaitMode block, bool ignoreWriteErr);
-  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
-                   REQ_REC *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen,
-                   uint8_t *pSt);
+  uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
+  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec, bool ignoreWriteErr);
+  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block, bool ignoreWriteErr);
+  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec, WaitMode block, bool ignoreWriteErr,
+                   uint8_t *data, uint32_t *pLen, uint8_t *pSt);
   uint16_t waitAck(uint16_t cmd);
   void sendKeepAlive(void);  // оригинал FUN_1800034F0
 
@@ -98,9 +97,19 @@ class Protocol {
   void onFrame(uint16_t flen, const uint8_t *p);
   void onSdoReadSegment(uint16_t flen, const uint8_t *p, REQ_REC *result);
 
-  ComPort &link;  // транспорт: write() отсюда, read() — снаружи
+  // --- приём: фреймер и его питание (внутренности RX-потока) ---
+  static uint32_t rxEntry(void *p);  // трамплин для контракта ThreadFn
+  void runRx(void);                  // тело потока приёма (ориг. FUN_1800035A0)
+  // Сброс фреймера: при каждом старте RX-потока (startRx).
+  void resetRx(void);
+  void assembleFrames(const uint8_t *rbuf, uint16_t n);  // байты из порта -> фреймер
+  void rxFailed(void);                                   // неудачное чтение порта
+  void tick(void);                                       // диспетчеризация ISR + keepalive (каждое 5-е обращение)
 
-  // --- фреймер RX (был локальным состоянием RxThreadProc) ---
+  ComPort &link;  // транспорт: read() для runRx, write() для ядра команды
+  Thread rx;      // поток приёма
+
+  // --- фреймер RX (было локальным состоянием RX-потока оригинала) ---
   enum {                  // состояния автомата сборки кадров
     FRAMER_SCAN = 0,      // скан: идём по потоку до первого ':'
     FRAMER_GOT_MARK = 1,  // ':' был последним байтом буфера — ждём LEN

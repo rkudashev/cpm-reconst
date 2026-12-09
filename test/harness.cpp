@@ -76,18 +76,18 @@ bool g_realMode = false;
 #define FAKE_HI 0x00005A5AULL  // старшие 32 бита фейкового хэндла
 
 static CRITICAL_SECTION g_devCs;
-static HANDLE g_devEv = NULL;  // сигнален, когда есть байты на чтение
-static std::vector<BYTE> g_out;  // буфер «устройство -> DLL»
+static HANDLE g_devEv = NULL;     // сигнален, когда есть байты на чтение
+static std::vector<BYTE> g_out;   // буфер «устройство -> DLL»
 static std::vector<BYTE> g_pend;  // накопитель разбора кадров «DLL -> устройство»
 static bool g_comOpen = false;
 
 // состояние мока прошивки
 static BYTE g_masterNode = 0;
 static std::vector<std::vector<BYTE> > g_events;  // очередь событий к триггеру
-static BYTE g_lastReq[256][16];  // последний запрос по классам
+static BYTE g_lastReq[256][16];                   // последний запрос по классам
 static BYTE g_lastReqLen[256];
-static bool g_followup[256];  // после '(' выслать данные
-static int g_holdPending = 0;  // запрос holdCls отправлен, ждём его отмену
+static bool g_followup[256];      // после '(' выслать данные
+static int g_holdPending = 0;     // запрос holdCls отправлен, ждём его отмену
 static int g_releasePending = 0;  // триггер releaseCls отвечен, ждём его отмену
 // сегментное SDO-чтение
 static bool g_segActive = false;
@@ -502,7 +502,7 @@ static void MockOnFrame(const BYTE *p, WORD n) {
   if (cls == 0x60) {  // отмена запроса
     if (n > 1) {
       if (g_holdPending && p[1] == (BYTE)g_cfg.holdCls) {
-        g_holdPending = 0;  // запрос и его отмена ушли: вызывающий
+        g_holdPending = 0;     // запрос и его отмена ушли: вызывающий
         g_cfg.heldActive = 1;  // поток заблокирован в ожидании внутри DLL
       }
       if (g_releasePending && p[1] == (BYTE)g_cfg.releaseCls) {
@@ -660,8 +660,7 @@ void TestQueueEvent(const BYTE *p, int n) {
 // IAT-хуки
 //=========================================================================//
 
-typedef HANDLE(WINAPI *T_CreateFileA)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD,
-                                      HANDLE);
+typedef HANDLE(WINAPI *T_CreateFileA)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef BOOL(WINAPI *T_ReadFile)(HANDLE, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
 typedef BOOL(WINAPI *T_WriteFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
 typedef BOOL(WINAPI *T_CloseHandle)(HANDLE);
@@ -681,9 +680,7 @@ static bool IsFake(HANDLE h) {
   return ((ULONG_PTR)h >> 32) == FAKE_HI;
 }
 
-static HANDLE WINAPI Hook_CreateFileA(LPCSTR name, DWORD access, DWORD share,
-                                      LPSECURITY_ATTRIBUTES sa, DWORD creat, DWORD flags,
-                                      HANDLE tmpl) {
+static HANDLE WINAPI Hook_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD creat, DWORD flags, HANDLE tmpl) {
   int port = 0;
   if (name && sscanf(name, "\\\\.\\COM%d", &port) == 1 && port >= 1 && port <= 255) {
     g_comOpen = true;
@@ -692,8 +689,7 @@ static HANDLE WINAPI Hook_CreateFileA(LPCSTR name, DWORD access, DWORD share,
   return Real_CreateFileA(name, access, share, sa, creat, flags, tmpl);
 }
 
-static BOOL WINAPI Hook_WriteFile(HANDLE h, LPCVOID buf, DWORD toWrite, LPDWORD written,
-                                  LPOVERLAPPED ov) {
+static BOOL WINAPI Hook_WriteFile(HANDLE h, LPCVOID buf, DWORD toWrite, LPDWORD written, LPOVERLAPPED ov) {
   if (!IsFake(h))
     return Real_WriteFile(h, buf, toWrite, written, ov);
   EnterCriticalSection(&g_devCs);
@@ -757,12 +753,8 @@ struct HookEntry {
   void *fn;
 };
 static const HookEntry g_hooks[] = {
-    {"CreateFileA", (void *)Hook_CreateFileA},
-    {"ReadFile", (void *)Hook_ReadFile},
-    {"WriteFile", (void *)Hook_WriteFile},
-    {"CloseHandle", (void *)Hook_CloseHandle},
-    {"SetCommState", (void *)Hook_SetCommState},
-    {"GetCommState", (void *)Hook_GetCommState},
+    {"CreateFileA", (void *)Hook_CreateFileA},         {"ReadFile", (void *)Hook_ReadFile},         {"WriteFile", (void *)Hook_WriteFile},
+    {"CloseHandle", (void *)Hook_CloseHandle},         {"SetCommState", (void *)Hook_SetCommState}, {"GetCommState", (void *)Hook_GetCommState},
     {"SetCommTimeouts", (void *)Hook_SetCommTimeouts},
 };
 
@@ -838,34 +830,23 @@ static bool LoadApiTable(HMODULE h) {
     return false;                                           \
   }
   LOAD(GetVersion)
-  LOAD(SetFunctionTimeout) LOAD(InitMaster) LOAD(ShutdownMaster) LOAD(MasterSendBootupMsg) LOAD(
-      GetCANStatus) LOAD(SetMasterMode) LOAD(GetMasterMode) LOAD(GetFirmwareVersion) LOAD(EDS_Load)
-      LOAD(AddNode) LOAD(RemoveNode) LOAD(RemoveAndResetNode) LOAD(DelayAndResponseTimeout) LOAD(
-          ScanNode) LOAD(GetNodeList) LOAD(NMTChangeState) LOAD(NMTGetState) LOAD(NMTGuarding)
-          LOAD(NMTHeartbeat) LOAD(SDOReadData) LOAD(SDOReadFile) LOAD(SDOWriteData) LOAD(
-              SDOAbortTransmit) LOAD(PDOWrite) LOAD(PDOWrite_Fast) LOAD(PDORemote)
-              LOAD(PDORemote_Fast) LOAD(SetPDORemotePolling) LOAD(GetPDOLastData) LOAD(
-                  GetMultiPDOData) LOAD(GetRxPDOID) LOAD(GetTxPDOID) LOAD(InstallPDO)
-                  LOAD(DynamicPDO) LOAD(RemovePDO) LOAD(ChangePDOID) LOAD(GetPDOMapInfo) LOAD(
-                      InstallPDO_List) LOAD(RemovePDO_List) LOAD(PDOUseEntry) LOAD(PDOTxType)
-                      LOAD(PDOEventTimer) LOAD(PDOInhibitTime) LOAD(ChangeSYNCID) LOAD(
-                          SetSYNC_List) LOAD(GetSYNCID) LOAD(SendSYNCMsg) LOAD(GetCyclicSYNCInfo)
-                          LOAD(ChangeEMCYID) LOAD(SetEMCY_List) LOAD(GetEMCYID) LOAD(
-                              ReadLastEMCY) LOAD(GetBootUpNodeAfterAdd) LOAD(InstallBootUpISR)
-                              LOAD(RemoveBootUpISR) LOAD(InstallEMCYISR) LOAD(RemoveEMCYISR) LOAD(
-                                  InstallNMTErrISR) LOAD(RemoveNMTErrISR) LOAD(InstallReadSDOISR)
-                                  LOAD(RemoveReadSDOISR) LOAD(InstallWriteSDOISR)
-                                      LOAD(RemoveWriteSDOISR) LOAD(InstallRxPDOISR)
-                                          LOAD(RemoveRxPDOISR) LOAD(InstallRemotePDOISR)
-                                              LOAD(RemoveRemotePDOISR) LOAD(GetEMCYData)
-                                                  LOAD(GetNMTError) LOAD(GetMasterReadSDOEvent)
-                                                      LOAD(GetMasterWriteSDOEvent)
-                                                          LOAD(GetMasterRemotePDOEvent)
-                                                              LOAD(GetMasterRxPDOEvent)
-                                                                  LOAD(ResponseMasterSDO)
-                                                                      LOAD(ResponseMasterPDO)
+  LOAD(SetFunctionTimeout)
+  LOAD(InitMaster) LOAD(ShutdownMaster) LOAD(MasterSendBootupMsg) LOAD(GetCANStatus) LOAD(SetMasterMode) LOAD(GetMasterMode) LOAD(GetFirmwareVersion)
+      LOAD(EDS_Load) LOAD(AddNode) LOAD(RemoveNode) LOAD(RemoveAndResetNode) LOAD(DelayAndResponseTimeout) LOAD(ScanNode) LOAD(GetNodeList)
+          LOAD(NMTChangeState) LOAD(NMTGetState) LOAD(NMTGuarding) LOAD(NMTHeartbeat) LOAD(SDOReadData) LOAD(SDOReadFile) LOAD(SDOWriteData)
+              LOAD(SDOAbortTransmit) LOAD(PDOWrite) LOAD(PDOWrite_Fast) LOAD(PDORemote) LOAD(PDORemote_Fast) LOAD(SetPDORemotePolling)
+                  LOAD(GetPDOLastData) LOAD(GetMultiPDOData) LOAD(GetRxPDOID) LOAD(GetTxPDOID) LOAD(InstallPDO) LOAD(DynamicPDO) LOAD(RemovePDO)
+                      LOAD(ChangePDOID) LOAD(GetPDOMapInfo) LOAD(InstallPDO_List) LOAD(RemovePDO_List) LOAD(PDOUseEntry) LOAD(PDOTxType)
+                          LOAD(PDOEventTimer) LOAD(PDOInhibitTime) LOAD(ChangeSYNCID) LOAD(SetSYNC_List) LOAD(GetSYNCID) LOAD(SendSYNCMsg)
+                              LOAD(GetCyclicSYNCInfo) LOAD(ChangeEMCYID) LOAD(SetEMCY_List) LOAD(GetEMCYID) LOAD(ReadLastEMCY)
+                                  LOAD(GetBootUpNodeAfterAdd) LOAD(InstallBootUpISR) LOAD(RemoveBootUpISR) LOAD(InstallEMCYISR) LOAD(RemoveEMCYISR)
+                                      LOAD(InstallNMTErrISR) LOAD(RemoveNMTErrISR) LOAD(InstallReadSDOISR) LOAD(RemoveReadSDOISR)
+                                          LOAD(InstallWriteSDOISR) LOAD(RemoveWriteSDOISR) LOAD(InstallRxPDOISR) LOAD(RemoveRxPDOISR)
+                                              LOAD(InstallRemotePDOISR) LOAD(RemoveRemotePDOISR) LOAD(GetEMCYData) LOAD(GetNMTError)
+                                                  LOAD(GetMasterReadSDOEvent) LOAD(GetMasterWriteSDOEvent) LOAD(GetMasterRemotePDOEvent)
+                                                      LOAD(GetMasterRxPDOEvent) LOAD(ResponseMasterSDO) LOAD(ResponseMasterPDO)
 #undef LOAD
-                                                                          return true;
+                                                          return true;
 }
 
 //=========================================================================//
@@ -879,8 +860,7 @@ int main(int argc, char **argv) {
   int i, scen = -1;
 
   if (argc < 4) {
-    printf(
-        "usage: testharness.exe <dll> <scenario> <logprefix> [--real COM [--baud B] [--node N]]\n");
+    printf("usage: testharness.exe <dll> <scenario> <logprefix> [--real COM [--baud B] [--node N]]\n");
     printf("mock scenarios:");
     for (i = 0; i < g_scenarioCount; i++)
       printf(" %s", g_scenarios[i].name);

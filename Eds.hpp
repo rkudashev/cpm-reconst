@@ -44,7 +44,7 @@ typedef struct {
 void EdsInit(EDS_FILE *evt, const char *path);  // путь без NUL-гарантии, size = 0
 void EdsLoadFile(EDS_FILE *evt);                // файл в память (data = malloc, size)
 uint16_t EdsGetValue(EDS_FILE *evt, const char *section, const char *key,
-                     char *out);  // длина значения (0 = не найдено)
+                     char *out);                                      // длина значения (0 = не найдено)
 uint16_t EdsParseValue(EDS_FILE *evt, const char *s, uint32_t *out);  // 0 ок / 0x33
 
 //=========================================================================//
@@ -52,7 +52,7 @@ uint16_t EdsParseValue(EDS_FILE *evt, const char *s, uint32_t *out);  // 0 ок 
 // Состояние асинхронного EDS-конфигурирования одного контекста.
 class EdsRunner {
  public:
-  EdsRunner();     // статус «готово»
+  EdsRunner();            // статус «готово»
   void killThread(void);  // оригинал KillSyncThread FUN_180002740
 
   EDS_PARAM param;  // путь/узел/задержки — заполняет I7565CPM_EDS_Load
