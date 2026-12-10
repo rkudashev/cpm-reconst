@@ -256,6 +256,12 @@ char *HexStr(const BYTE *p, int n);  // буфер потоковый; в одн
 
 void DummyISR(void);                        // заглушка для Install*ISR
 void TestQueueEvent(const BYTE *p, int n);  // событие в очередь мока (к триггеру)
+// Виртуальные тики: после TestTickSet GetTickCount библиотеки (IAT-хук)
+// возвращает now — так сценарий попадает в окна у переполнения uint32-счётчика
+// (../docs/protocol.md §8 п.15). Sleep и остальные импорты идут как есть.
+// TestTickReal — снова настоящие тики.
+void TestTickSet(DWORD now);
+void TestTickReal(void);
 
 // Сценарий: функция без аргументов, использует g_api.
 struct Scenario {

@@ -126,7 +126,8 @@ static void sc_sdo_processing() {
 }
 
 //---------------------------------------------------------------------------//
-// S4. sdo_timeout: устройство молчит -> CPM_Timeout
+// S4. sdo_timeout: устройство молчит -> CPM_Timeout; поздняя '(' после
+//     закрытия окна таймаута [protocol.md §8 п.15] (тики — виртуальные)
 //---------------------------------------------------------------------------//
 static void sc_sdo_timeout() {
   WORD r;
@@ -152,6 +153,51 @@ static void sc_sdo_timeout() {
   st = 0xAA;  // не оставляем мусор стека в логе
   r = g_api.GetPDOLastData(PORT, 0x185, &cnt, &st, buf, 1);
   ApiLog("GetPDOLastData silent -> %d isNew=%d dlen=%d", r, cnt, st);
+
+  // Поздняя '(': кадр-статус '(' приходит, когда окно таймаута записи (400 мс,
+  // TMO) уже закрылось — non-block, между отправкой и опросом никто не ждёт.
+  // Тики DLL задаются явно (TestTickSet): t0 — в момент отправки запроса.
+  {
+    static BYTE lateParen[] = {0xA4, 0x00, 0x00, 0x28};  // статус 0x24|0x80, id 0
+    WORD cobs[1] = {0x185};
+    BYTE isnew[1] = {0}, dlen[1] = {0}, data[8] = {0};
+
+    g_cfg.silent[0x24] = true;  // запрос 0x24 остаётся без ответа
+    g_cfg.triggerCls = 0x31;    // поздняя '(' уходит перед ответом на PDORemote_Fast
+
+    // а) обычные тики: окно закрыто -> CPM_Timeout, без отмены
+    TestTickSet(0x00100000);
+    r = g_api.GetMultiPDOData(PORT, 1, cobs, isnew, dlen, data, 0);
+    ApiLog("GetMultiPDOData nb -> %d", r);
+    TestTickSet(0x00100000 + 2000);
+    TestQueueEvent(lateParen, sizeof(lateParen));
+    r = g_api.PDORemote_Fast(PORT, 0x185);  // триггер
+    ApiLog("PDORemote_Fast trigger -> %d", r);
+    r = g_api.GetMultiPDOData(PORT, 1, cobs, isnew, dlen, data, 0);
+    ApiLog("GetMultiPDOData late'(' nb -> %d", r);
+
+    // б) t0+timeout не влезает в u32: окно считается закрытым, но счётчик — в
+    //    последних timeout мс перед переполнением -> оригинал отвечает
+    //    CPM_Processing и НЕ сбрасывает '(' — пока окно не пройдено
+    TestTickSet(0xFFFFFF00);  // t0: t0+400 -> 0x290
+    r = g_api.GetMultiPDOData(PORT, 1, cobs, isnew, dlen, data, 0);
+    ApiLog("GetMultiPDOData nb -> %d", r);
+    TestTickSet(0xFFFFFFA0);  // > 0x290; 0xFFFFFFFF-now = 95 <= 400
+    TestQueueEvent(lateParen, sizeof(lateParen));
+    r = g_api.PDORemote_Fast(PORT, 0x185);
+    ApiLog("PDORemote_Fast trigger -> %d", r);
+    r = g_api.GetMultiPDOData(PORT, 1, cobs, isnew, dlen, data, 0);
+    ApiLog("GetMultiPDOData late'(' wrap nb -> %d", r);
+    r = g_api.GetMultiPDOData(PORT, 1, cobs, isnew, dlen, data, 0);
+    ApiLog("GetMultiPDOData late'(' wrap nb -> %d", r);
+    TestTickSet(0x1000);  // после переполнения: окно закрыто
+    r = g_api.GetMultiPDOData(PORT, 1, cobs, isnew, dlen, data, 0);
+    ApiLog("GetMultiPDOData late'(' wrap nb -> %d", r);
+    TestTickReal();
+
+    g_cfg.triggerCls = -1;
+    g_cfg.silent[0x24] = false;
+  }
 
   Shutdown();
 }

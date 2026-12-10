@@ -547,12 +547,18 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
       if (Sys::TickMs() <= result->t0 + funcTimeout)
         return CPM_Wait;
     } else if (status == DEV_PROCESSING) {  // '(': устройство обрабатывает
+      // [protocol.md §8 п.15] status сбрасывается, только пока окно таймаута
+      // активно (ориг. 0x1800012f9..0x18000130f)
       t = Sys::TickMs();
-      result->status = DEV_EMPTY;
-      if (t <= result->t0 + funcTimeout)
+      if (t <= result->t0 + funcTimeout) {
+        result->status = DEV_EMPTY;
         return CPM_Processing;
+      }
+      // окно истекло — вторая выборка времени: счётчик в последних funcTimeout
+      // мс перед переполнением (ориг. 0x180001311..0x180001323) → ещё
+      // Processing, причём '(' в записи остаётся
       t = Sys::TickMs();
-      if ((uint32_t)(funcTimeout - t) <= funcTimeout)
+      if (0xFFFFFFFFu - t <= funcTimeout)
         return CPM_Processing;  // [особенность оригинала]
     } else {
       *pStatus = status;

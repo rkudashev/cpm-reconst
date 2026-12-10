@@ -5,6 +5,8 @@
 //    SetCommState/GetCommState/SetCommTimeouts — COM-порт подменяется
 //    виртуальным устройством (мок прошивки I-7565-CPM). Остальные вызовы
 //    (файлы .seg, EDS, Sleep, CreateThread...) идут в реальный API.
+//    GetTickCount — тоже через IAT: вне TestTickSet прозрачен, внутри —
+//    виртуальные тики (сценарии у переполнения uint32-счётчика).
 // 3) Мок реализует документированный протокол (см. ../docs/protocol.md):
 //    рукопожатие "$00M\0" -> "!007565CPM", кадры ':'/LEN, статус-ответы,
 //    ответы-данные, сегментный SDO, события класса 0x40.
@@ -667,6 +669,7 @@ typedef BOOL(WINAPI *T_CloseHandle)(HANDLE);
 typedef BOOL(WINAPI *T_SetCommState)(HANDLE, LPDCB);
 typedef BOOL(WINAPI *T_GetCommState)(HANDLE, LPDCB);
 typedef BOOL(WINAPI *T_SetCommTimeouts)(HANDLE, LPCOMMTIMEOUTS);
+typedef DWORD(WINAPI *T_GetTickCount)(void);
 
 static T_CreateFileA Real_CreateFileA;
 static T_ReadFile Real_ReadFile;
@@ -675,6 +678,27 @@ static T_CloseHandle Real_CloseHandle;
 static T_SetCommState Real_SetCommState;
 static T_GetCommState Real_GetCommState;
 static T_SetCommTimeouts Real_SetCommTimeouts;
+static T_GetTickCount Real_GetTickCount;
+
+// Виртуальные тики: пока включены, GetTickCount библиотеки возвращает g_tickNow
+// (сценарий ведёт счётчик к переполнению явно; protocol.md §8 п.15).
+static volatile LONG g_tickArmed = 0;
+static volatile DWORD g_tickNow = 0;
+
+void TestTickSet(DWORD now) {
+  g_tickNow = now;
+  InterlockedExchange(&g_tickArmed, 1);
+}
+
+void TestTickReal(void) {
+  InterlockedExchange(&g_tickArmed, 0);
+}
+
+static DWORD WINAPI Hook_GetTickCount(void) {
+  if (g_tickArmed)
+    return g_tickNow;
+  return Real_GetTickCount();
+}
 
 static bool IsFake(HANDLE h) {
   return ((ULONG_PTR)h >> 32) == FAKE_HI;
@@ -756,6 +780,7 @@ static const HookEntry g_hooks[] = {
     {"CreateFileA", (void *)Hook_CreateFileA},         {"ReadFile", (void *)Hook_ReadFile},         {"WriteFile", (void *)Hook_WriteFile},
     {"CloseHandle", (void *)Hook_CloseHandle},         {"SetCommState", (void *)Hook_SetCommState}, {"GetCommState", (void *)Hook_GetCommState},
     {"SetCommTimeouts", (void *)Hook_SetCommTimeouts},
+    {"GetTickCount", (void *)Hook_GetTickCount},
 };
 
 static void *FindHook(const char *name) {
@@ -810,6 +835,7 @@ static void LoadRealApis() {
   Real_SetCommState = (T_SetCommState)(void *)GetProcAddress(k32, "SetCommState");
   Real_GetCommState = (T_GetCommState)(void *)GetProcAddress(k32, "GetCommState");
   Real_SetCommTimeouts = (T_SetCommTimeouts)(void *)GetProcAddress(k32, "SetCommTimeouts");
+  Real_GetTickCount = (T_GetTickCount)(void *)GetProcAddress(k32, "GetTickCount");
 }
 
 //=========================================================================//

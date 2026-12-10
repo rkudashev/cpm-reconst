@@ -33,8 +33,11 @@
 //        ▼
 //   выборка результата: Protocol::checkResponse, один вызов = один шаг:
 //     status=0xFF: t0+timeout не истёк → CPM_Wait; истёк → сброс → CPM_Timeout
-//     status='(' : → CPM_Processing (вызывающий шлёт cancelRequest, потом
-//                  продолжает опрос)
+//     status='(' : окно не истёк → status=0xFF и CPM_Processing (вызывающий
+//                  шлёт cancelRequest, потом продолжает опрос); истёк →
+//                  CPM_Timeout, кроме записей pdo у переполнения счётчика:
+//                  там ещё CPM_Processing, и '(' не сбрасывается
+//                  (protocol.md §8 п.15)
 //     прочий     : *pStatus=status, *pLen=len, pData ← buf;
 //                  free(buf), сброс → CPM_NoError
 //

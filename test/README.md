@@ -13,7 +13,7 @@
 
 | Файл | Назначение |
 |------|------------|
-| `harness.h/.cpp` | IAT-хуки (CreateFileA/ReadFile/WriteFile/CloseHandle/SetCommState/GetCommState/SetCommTimeouts → виртуальный девайс), мок прошивки, логи; режим `--real COM` — без хуков, работа с реальным портом |
+| `harness.h/.cpp` | IAT-хуки (CreateFileA/ReadFile/WriteFile/CloseHandle/SetCommState/GetCommState/SetCommTimeouts → виртуальный девайс; GetTickCount → виртуальные тики `TestTickSet`), мок прошивки, логи; режим `--real COM` — без хуков, работа с реальным портом |
 | `scenarios.cpp` | 27 мочных сценариев: 14 базовых (init, sdo_rw, sdo_processing, sdo_timeout, seg_read, pdo_fast, pdo_info, node_mgmt, pdo_config, sync_misc, events, slave_resp, eds, err_paths) + 13 `u_*` из фирменной утилиты CPMUtility.exe (см. `../docs/utility_scenarios.md`) |
 | `scenarios_real.cpp` | 9 сценариев реального железа (`r_*`), отдельный реестр — доступны только в режиме `--real` |
 | `compare.py` | сравнение пары логов (используется и отдельно, и из run_all.py) |
@@ -206,12 +206,28 @@ py -I run_real.py 3 --baud 7 --node 1 r_sdo
   секции без `sub1`; `wcstombs_s` без проверки результата;
 - `WaitResponse`: после успешной отмены `'('` в non-block — `Sleep(1)` и 40.
 
+Ещё одна расхождение найдено сверкой с дизассемблером (ветка `decomp_rework`):
+`checkResponse` для записей PDO-классов при `'('` и закрытом окне таймаута.
+Оригинал (asm `0x180001311..0x180001323`) берёт второе значение
+`GetTickCount()` и проверяет `0xFFFFFFFF - now <= timeout` — счётчик в
+последних `timeout` мс перед переполнением; тогда он возвращает 41 и **не
+сбрасывает** `'('`. Реконструкция писала `(timeout - now) <= timeout` и
+сбрасывала статус до проверки. На реальных тиках ветка не выполнялась ни в
+одном сценарии, поэтому в `sdo_timeout` добавлен блок «поздняя `'('`» с
+подменой `GetTickCount` (`TestTickSet`): там старая реконструкция даёт
+`41, 35, 41, 35` вместо `41, 40, 40, 35` оригинала ([protocol.md §8
+п.15](../docs/protocol.md)).
+
 ## Покрытие
 
 - рукопожатие, слоты, повторный `InitMaster`, ошибки до/после инициализации;
 - SDO: экспедиционные чтения (4/1 Б), abort (→ `CPM_Abort`), запись (с
   MarkPending), abort-transmit; статус `'('` + cancel + досыл; non-block (→41);
   таймауты; сегментированный приём и квирк имени `.seg`-файла (→15);
+- поздняя `'('` — кадр-статус после закрытия окна таймаута записи (non-block
+  `GetMultiPDOData`): на обычных тиках → 35 без отмены; у переполнения
+  `GetTickCount` (тики задаются хуком `TestTickSet`) → отмена и 40, 40,
+  затем 35 (`sdo_timeout`);
 - PDO: write/write_fast/remote/remote_fast, map info, last data (в т.ч. 0xFF →
   15), multi-PDO, polling, Rx/Tx PDO ID;
 - узлы: scan, node list, AddNode (в т.ч. pre-check и `'('`), NMT, remove;
@@ -255,6 +271,8 @@ release)` — мок не отвечает на запрос класса `hold`
 - тайминги (Sleep/GetTickCount) не логируются — сравниваются только коды
   возврата, буферы и порядок кадров; единственное исключение — `u_connect`
   печатает длительность ожидания с точностью до секунды (1000 против 3000 мс);
+  тики `GetTickCount` подменяются только в блоке «поздняя `'('`» сценария
+  `sdo_timeout`;
 - не тестируются сценарии с одновременными портами (слоты 1..7 — мок один на
   все порты) и рассинхрон потока при PDOCnt > 25 (задокументирован, §8 п.2);
 - многопоточность покрыта одним детерминированным пересечением

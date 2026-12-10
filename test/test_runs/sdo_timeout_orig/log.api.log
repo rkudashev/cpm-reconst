@@ -4,5 +4,13 @@ InitMaster(1, node=0, baud=3, block=1) -> 0
 SDOReadData silent -> 35 RDLen=0
 GetRxPDOID silent -> 35 cnt=170
 GetPDOLastData silent -> 35 isNew=170 dlen=170
+GetMultiPDOData nb -> 41
+PDORemote_Fast trigger -> 0
+GetMultiPDOData late'(' nb -> 35
+GetMultiPDOData nb -> 41
+PDORemote_Fast trigger -> 0
+GetMultiPDOData late'(' wrap nb -> 40
+GetMultiPDOData late'(' wrap nb -> 40
+GetMultiPDOData late'(' wrap nb -> 35
 ShutdownMaster(1) -> 0
 == done
