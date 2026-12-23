@@ -111,6 +111,7 @@ static void DevSendPayload(const BYTE *payload, WORD len) {
   fprintf(g_devLogF, "< ");
   fprintf(g_devLogF, "%s", HexStr(hdr, 2));
   fprintf(g_devLogF, " %s\n", HexStr(payload, len));
+  fflush(g_devLogF);  // [verify] кадр в логе сразу: при падении процесса не теряется
   PutByte(0x3A);
   PutByte((BYTE)len);
   for (i = 0; i < len; i++)
@@ -122,6 +123,7 @@ static void DevSendPayload(const BYTE *payload, WORD len) {
 static void DevSendRaw(const BYTE *data, WORD len) {
   EnterCriticalSection(&g_devCs);
   fprintf(g_devLogF, "< raw %s\n", HexStr(data, len));
+  fflush(g_devLogF);
   WORD i;
   for (i = 0; i < len; i++)
     PutByte(data[i]);
@@ -135,6 +137,7 @@ static void DevLogRx(const BYTE *payload, WORD len) {
   fprintf(g_devLogF, "> ");
   fprintf(g_devLogF, "%s", HexStr(hdr, 2));
   fprintf(g_devLogF, " %s\n", HexStr(payload, len));
+  fflush(g_devLogF);
 }
 
 //-------------------------------------------------------------------------//
@@ -320,11 +323,78 @@ static void RespondData(BYTE cls, const BYTE *p, WORD n) {
       q[0] = 0x11;
       q[1] = p[1];
       q[2] = 0xFF;
-      q[3] = 0x60;
       q[4] = p[3];
       q[5] = p[2];
       q[6] = p[4];
-      SendDataV(q, 7);
+      // [verify] варианты ответа на SDO-запись (g_cfg.sdoWriteMode)
+      switch (g_cfg.sdoWriteMode) {
+        default:
+        case 0:  // штатный ack: {11,node,FF,60,ih,il,sub} -> rlen = 4
+          q[3] = 0x60;
+          SendDataV(q, 7);
+          break;
+        case 1:  // ack + 4 байта данных -> rlen = 8
+          q[3] = 0x60;
+          memcpy(q + 7, "\xD0\xD1\xD2\xD3", 4);
+          SendDataV(q, 11);
+          break;
+        case 2:  // SDO abort: флаг 0x80 + код
+          q[3] = 0x80;
+          memcpy(q + 7, "\x02\x00\x09\x06", 4);
+          SendDataV(q, 11);
+          break;
+        case 3:  // флаг 0x81 (бит 7)
+          q[3] = 0x81;
+          memcpy(q + 7, "\x11\x22\x33\x44", 4);
+          SendDataV(q, 11);
+          break;
+        case 4:  // флаг 0xFF (бит 7)
+          q[3] = 0xFF;
+          memcpy(q + 7, "\x55\x66\x77\x88", 4);
+          SendDataV(q, 11);
+          break;
+        case 5:  // флаг 0x7F (бита 7 нет) + 4 байта данных
+          q[3] = 0x7F;
+          memcpy(q + 7, "\x99\xAA\xBB\xCC", 4);
+          SendDataV(q, 11);
+          break;
+        case 6:  // кадр-статус с кодом 0x05
+          SendStatus4(0x11, p[1], 0x05);
+          break;
+        case 7:  // кадр-статус с кодом 0 -> rlen = 0
+          SendStatus4(0x11, p[1], 0x00);
+          break;
+        case 8:  // {11,node,FF}         -> rlen = 0 (путь кадра-данных)
+          SendDataV(q, 3);
+          break;
+        case 9:  // rlen = 1
+          q[3] = 0x60;
+          SendDataV(q, 4);
+          break;
+        case 10:  // rlen = 2
+          q[3] = 0x60;
+          q[4] = p[3];
+          SendDataV(q, 5);
+          break;
+        case 11:  // rlen = 3
+          q[3] = 0x60;
+          SendDataV(q, 6);
+          break;
+        case 12:  // длинный ответ: LEN=100 -> rlen = 97
+        case 13:  // максимально длинный: LEN=255 -> rlen = 252
+        {
+          WORD n = (g_cfg.sdoWriteMode == 12) ? 100 : 255;
+          for (i = 3; i < (int)n; i++)
+            q[i] = (BYTE)(i * 5 + 1);
+          SendDataV(q, n);
+          break;
+        }
+        case 14:  // ответ на чужой узел — записи не соответствует
+          q[3] = 0x60;
+          q[1] = (BYTE)(p[1] + 1);
+          SendDataV(q, 7);
+          break;
+      }
       break;
     case 0x15:
       q[0] = 0x15;
@@ -515,7 +585,7 @@ static void MockOnFrame(const BYTE *p, WORD n) {
         RespondData((BYTE)held, g_lastReq[held], g_lastReqLen[held]);
       }
     }
-    if (g_followup[p[1]]) {  // после '(' — дослать данные
+    if (g_followup[p[1]] && !g_cfg.parenDefer) {  // после '(' — дослать данные
       g_followup[p[1]] = false;
       RespondData(p[1], g_lastReq[p[1]], g_lastReqLen[p[1]]);
     }
@@ -549,7 +619,9 @@ static void MockOnFrame(const BYTE *p, WORD n) {
   if (g_cfg.processing[cls]) {  // '(' и дослать данные после cancel
     g_cfg.processing[cls] = false;
     g_followup[cls] = true;
-    SendStatus4(cls, p[1], 0x28);
+    // [verify] у «глобальных» запросов (0x24 GetMultiPDOData) на месте байта id
+    // стоит PDOCnt — запись ожидания DLL адресована id=0, '(' должен идти туда же
+    SendStatus4(cls, cls == 0x24 ? 0 : p[1], 0x28);
     return;
   }
   if (cls == 0x0A && g_cfg.addNodeProcessing) {
@@ -647,6 +719,11 @@ void DeviceInit() {
   g_holdPending = 0;
   g_releasePending = 0;
   g_segActive = false;
+  g_cfg.sdoWriteMode = 0;
+  memset(g_cfg.failWrite, 0, sizeof(g_cfg.failWrite));
+  memset(g_cfg.failWriteAfter, 0, sizeof(g_cfg.failWriteAfter));
+  g_cfg.partialWrite = false;
+  g_cfg.parenDefer = false;
 }
 
 // Положить событие в очередь мока (device пошлёт его перед ответом
@@ -656,6 +733,36 @@ void TestQueueEvent(const BYTE *p, int n) {
   EnterCriticalSection(&g_devCs);
   g_events.push_back(ev);
   LeaveCriticalSection(&g_devCs);
+}
+
+// [verify] отложенный ответ-данные после '(' (parenDefer)
+void TestFollowupNow(int cls) {
+  EnterCriticalSection(&g_devCs);
+  if (g_followup[cls]) {
+    g_followup[cls] = false;
+    RespondData((BYTE)cls, g_lastReq[cls], g_lastReqLen[cls]);
+  }
+  LeaveCriticalSection(&g_devCs);
+}
+
+// [verify] фрагментация входящих данных: состояние режима чтения
+static int g_fragBytes = 0;      // максимум байт за чтение; 0 = режим выключен
+static int g_fragIdleBefore = 0; // пустых чтений до первой порции данных
+static int g_fragGap = 0;        // настройка: пустых чтений между порциями
+static int g_fragGapLeft = 0;    // пустых чтений до следующей порции
+static bool g_fragPersist = false; // режим не снимается по опустошению буфера
+
+void TestFragPersist(int fragBytes, int gapIdle) {
+  TestFrag(0, fragBytes, gapIdle);
+  g_fragPersist = true;  // после TestFrag: она снимает флаг
+}
+
+void TestFrag(int idleBefore, int fragBytes, int gapIdle) {
+  g_fragPersist = false;
+  g_fragBytes = fragBytes > 0 ? fragBytes : 1;
+  g_fragIdleBefore = idleBefore;
+  g_fragGap = gapIdle;
+  g_fragGapLeft = gapIdle;
 }
 
 //=========================================================================//
@@ -716,6 +823,22 @@ static HANDLE WINAPI Hook_CreateFileA(LPCSTR name, DWORD access, DWORD share, LP
 static BOOL WINAPI Hook_WriteFile(HANDLE h, LPCVOID buf, DWORD toWrite, LPDWORD written, LPOVERLAPPED ov) {
   if (!IsFake(h))
     return Real_WriteFile(h, buf, toWrite, written, ov);
+  // [verify] инъекция ошибки записи по классу кадра {':',LEN,CLASS,...}
+  if (toWrite >= 3 && ((const BYTE *)buf)[0] == 0x3A) {
+    BYTE cls = ((const BYTE *)buf)[2];
+    if (g_cfg.failWriteAfter[cls] > 0)
+      g_cfg.failWriteAfter[cls]--;
+    else if (g_cfg.failWrite[cls] > 0) {
+      g_cfg.failWrite[cls]--;
+      if (g_cfg.partialWrite) {  // записано не всё: CPM_SendLose (38)
+        *written = toWrite - 1;
+        return TRUE;
+      }
+      *written = 0;  // WriteFile = FALSE: CPM_SendCmdErr (39)
+      SetLastError(ERROR_WRITE_FAULT);
+      return FALSE;
+    }
+  }
   EnterCriticalSection(&g_devCs);
   DeviceFeed((const BYTE *)buf, toWrite);
   LeaveCriticalSection(&g_devCs);
@@ -727,9 +850,51 @@ static BOOL WINAPI Hook_ReadFile(HANDLE h, LPVOID buf, DWORD toRead, LPDWORD got
   if (!IsFake(h))
     return Real_ReadFile(h, buf, toRead, got, ov);
   *got = 0;
-  if (WaitForSingleObject(g_devEv, 40) != WAIT_OBJECT_0)
+  if (WaitForSingleObject(g_devEv, 40) != WAIT_OBJECT_0) {
+    if (g_fragBytes > 0) {
+      printf("[harness] read: 0 bytes (idle 40ms)\n");
+      fflush(stdout);
+    }
     return TRUE;
+  }
   EnterCriticalSection(&g_devCs);
+  // [verify] режим фрагментации: данные есть, но чтение идёт по сценарию —
+  // пустые чтения (0 байт = ошибка 14 для DLL) и порции не длиннее g_fragBytes
+  if (g_fragBytes > 0 && !g_out.empty()) {
+    if (g_fragIdleBefore > 0) {
+      g_fragIdleBefore--;
+      LeaveCriticalSection(&g_devCs);
+      return TRUE;
+    }
+    if (g_fragGapLeft > 0) {
+      g_fragGapLeft--;
+      LeaveCriticalSection(&g_devCs);
+      printf("[harness] read: 0 bytes (gap)\n");
+      fflush(stdout);
+      return TRUE;
+    }
+    {
+      DWORD n = (DWORD)g_out.size();
+      if (n > (DWORD)g_fragBytes)
+        n = (DWORD)g_fragBytes;
+      if (n > toRead)
+        n = toRead;
+      memcpy(buf, &g_out[0], n);
+      g_out.erase(g_out.begin(), g_out.begin() + n);
+      *got = n;
+      printf("[harness] read: %lu bytes, %lu left\n", (unsigned long)n, (unsigned long)g_out.size());
+      fflush(stdout);
+    }
+    if (g_out.empty()) {
+      if (!g_fragPersist)
+        g_fragBytes = 0;  // данные отданы целиком — режим снят
+      ResetEvent(g_devEv);
+    } else {
+      g_fragGapLeft = g_fragGap;
+    }
+    LeaveCriticalSection(&g_devCs);
+    return TRUE;
+  }
   if (!g_out.empty()) {
     DWORD n = (DWORD)g_out.size();
     if (n > toRead)

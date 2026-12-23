@@ -27,6 +27,11 @@ SCENARIOS = [
     "u_connect", "u_scan", "u_addnode", "u_slave_test", "u_nmt",
     "u_sync_emcy", "u_pdo_edit", "u_isr_queue", "u_eds", "u_sdo_tab",
     "u_device_io", "u_pm_meter", "u_pm_thread",
+    # целевые сценарии SDOWriteData/RX-потока (docs/sdo_write_verification.md);
+    # нештатные варианты, способные уронить процесс, — отдельно в run_edge.py
+    "w_ok", "w_abort", "w_status_err", "w_long", "w_flow_paren",
+    "w_writefail", "w_cancelfail", "w_tdlen",
+    "w_frag_ctrl", "w_frag7", "w_frag1x3", "w_frag1x10", "w_fragseg",
 ]
 
 COMPARE = os.path.join(HERE, "compare.py")

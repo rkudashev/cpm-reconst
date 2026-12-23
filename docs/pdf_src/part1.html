@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Протокол обмена I7565CPM.dll ↔ I-7565-CPM — спецификация с диаграммами</title>
+<link rel="stylesheet" href="protocol.css">
+<script src="diagrams.js"></script>
+</head>
+<body>
+
+<!-- ================= 1. ТИТУЛ ================= -->
+<div class="page" data-cover style="padding:22mm 26mm;">
+  <div style="border-top:5px solid var(--prim); padding-top:6mm;">
+    <div class="kick">ICP DAS · CANopen-мастер · шлюз USB/COM ↔ CAN</div>
+    <div style="font-size:34pt;font-weight:600;line-height:1.12;margin-top:6mm;">
+      Протокол обмена <span style="color:var(--prim)">I7565CPM.dll</span> ↔ I-7565-CPM
+    </div>
+    <div style="font-size:13.5pt;color:var(--muted);margin-top:5mm;max-width:230mm;line-height:1.4;">
+      Полная спецификация последовательного протокола (921600 8N1) с диаграммами состояний
+      и диаграммами последовательности. Восстановлена реверс-инжинирингом DLL 2.0.4.0
+      (x64, VS2008/MFC) и сверена с оригиналом побайтно.
+    </div>
+  </div>
+
+  <div class="cards" style="margin-top:16mm;">
+    <div class="card"><div class="v">76</div><div class="k">экспортов · 229 функций образа</div></div>
+    <div class="card"><div class="v">921600 8N1</div><div class="k">фиксированная скорость COM-порта</div></div>
+    <div class="card"><div class="v">':' + LEN</div><div class="k">кадр: маркер 0x3A, LEN ≤ 255</div></div>
+    <div class="card"><div class="v">3 группы</div><div class="k">классов: узловые ·&nbsp;COB-ID ·&nbsp;события</div></div>
+    <div class="card"><div class="v">~5 мс</div><div class="k">цикл RX-потока: приём, ISR, keep-alive</div></div>
+  </div>
+
+  <div style="position:absolute;bottom:24mm;left:26mm;right:26mm;">
+    <div style="border-top:1px solid var(--line);padding-top:4mm;display:flex;justify-content:space-between;font-size:9pt;color:var(--muted);">
+      <div>
+        Источники: <span class="mono">docs/protocol.md</span> · реконструкция <span class="mono">I7565CPM.cpp</span> ·
+        дизассемблер оригинала (Ghidra/capstone)<br>
+        Верификация: мок-каркас 27/27 сценариев · матрица 47 экспортов × 13 режимов · реальные логи шины
+      </div>
+      <div style="text-align:right;">A4 · альбомная<br>декабрь 2026</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 2. АРХИТЕКТУРА ================= -->
+<div class="page" data-sec="1 · Архитектура и модель слотов">
+  <div class="kick">Раздел 1</div>
+  <h2>Архитектура и модель слотов</h2>
+
+  <div id="fig-arch"></div>
+  <div class="figcap">Рис. 1.1 — Место DLL в системе: вся логика CANopen-мастера — в DLL; устройство — шлюз «COM ↔ CAN».</div>
+
+  <div class="two" style="margin-top:5mm;">
+    <div>
+      <h3>Ключевые параметры</h3>
+      <table class="tb">
+        <tr><th style="width:38%">Параметр</th><th>Значение</th></tr>
+        <tr><td>Порт / скорость</td><td class="mono">\\.\\COM%d · 921600, 8N1, таймауты: read 0/0, write 100 мс</td></tr>
+        <tr><td>Кадр</td><td class="mono">':' 0x3A | LEN | PAYLOAD[LEN] — полный размер LEN+2</td></tr>
+        <tr><td>Буфер чтения RX</td><td>до 512 байт за ReadFile, цикл ≈ 1 мс</td></tr>
+        <tr><td>Таймаут функций</td><td class="mono">g_funcTimeout[slot] = 1000 мс (SetFunctionTimeout)</td></tr>
+        <tr><td>Keep-alive / ISR</td><td>каждую 5-ю итерацию RX-потока (≈ 5 мс)</td></tr>
+        <tr><td>Рукопожатие</td><td class="mono">$00M\0 → !007565CPM… (до 10 попыток, Sleep 10/5 мс)</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>Слот на каждый порт</h3>
+      <p style="margin-bottom:1.5mm">Номер COM-порта → запись <span class="mono">PORT[256]</span> (шаг 32 Б,
+      <span class="mono">@0x180012AD0</span>): <span class="mono">slot</span> (8 = закрыт), <span class="mono">hCom</span>,
+      <span class="mono">hRxThread</span>, <span class="mono">portNo</span>. Слот = индекс всех таблиц:</p>
+      <table class="tb">
+        <tr><th>Таблица</th><th>Размерность</th><th>Индекс записи</th></tr>
+        <tr><td class="mono">g_pdo</td><td>[8][42 класс][128]</td><td class="mono">(s*42+cmd)*128+id&amp;0xFFFF</td></tr>
+        <tr><td class="mono">g_sdo</td><td>[8][11 канал][2047]</td><td class="mono">(s*11+cmd-0x30)*2047+id</td></tr>
+        <tr><td class="mono">g_evt</td><td>[8][3] (+8 ф.)
+
+        </td><td class="mono">s*3+(класс-0x40)</td></tr>
+        <tr><td class="mono">g_nodeId</td><td>[8]</td><td>0xFF = слот свободен</td></tr>
+      </table>
+      <div class="callout" style="margin-top:2.5mm"><span class="t">Не доверяй id:</span> границы id не проверяются —
+      id &gt; 127 (узловые) или &gt; 2046 (COB-ID) попадает в запись соседнего класса. Поведение оригинала, сохранено.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 3. ФОРМАТ КАДРОВ ================= -->
+<div class="page" data-sec="2 · Формат кадров">
+  <div class="kick">Раздел 2</div>
+  <h2>Формат кадров</h2>
+
+  <h3 style="margin-top:1mm">Команда PC → устройство (payload после LEN)</h3>
+  <div id="fr-cmd"></div>
+
+  <h3>Ответ-статус устройство → PC (старший бит класса установлен)</h3>
+  <div id="fr-status"></div>
+
+  <h3>Ответ-данные и служебные кадры</h3>
+  <div id="fr-data"></div>
+
+  <div class="two" style="margin-top:4mm;">
+    <div>
+      <h3 style="margin-top:0">Правила</h3>
+      <ul style="margin:0;padding-left:5mm;font-size:9.5pt;line-height:1.4">
+        <li><b>LE16/LE32</b> — все 16/32-битные поля команд little-endian; исключение — в <b>ответах SDO-чтения</b> индекс идёт <b>big-endian</b> (IdxHi, IdxLo).</li>
+        <li><span class="mono">id</span>: классы 1..0x2A — node-id мастера; 0x30..0x3A — COB-ID (LE16); 0x40+ — не проверяется.</li>
+        <li>Ответ-статус распознаётся по старшему биту класса (payload[0] &amp; 0x80); кадры собираются из кусков ≤ 512 Б (маркер ':').</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Рукопожатие (перед инициализацией)</h3>
+      <div id="fr-hand" style="margin-top:2mm"></div>
+      <div class="callout" style="margin-top:2.5mm"><span class="t">Коды классов.</span>
+      1..0x2A — узловые (<span class="mono">g_pdo</span>, id = node мастера); 0x30..0x3A — COB-ID (<span class="mono">g_sdo</span>);
+      0x40..0x42 — события/slave (<span class="mono">g_evt</span>); 0x49 — boot-up мастера.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 4. КОМАНДЫ: УЗЛОВЫЕ ================= -->
+<div class="page" data-sec="3 · Таблица команд — узловые классы">
+  <div class="kick">Раздел 3</div>
+  <h2>Таблица команд — узловые классы (1..0x2A)</h2>
+  <p style="margin-bottom:2mm;font-size:9pt">Нотация: <span class="mono">LE16/LE32</span> — little-endian;
+  <b>Запись</b> — где ставится <span class="mono">flag=1</span> и откуда забирается ответ; <span class="mono">n</span> — node-id мастера.
+  ⚠ — особенность оригинала (раздел 14).</p>
+  <div class="two" style="gap:6mm">
+    <div>
+      <table class="tb tb2">
+        <tr><th class="c" style="width:8%">CLASS</th><th style="width:22%">Функция</th><th style="width:48%">PAYLOAD (после LEN)</th><th class="c" style="width:8%">LEN</th><th style="width:20%">Запись</th></tr>
+        <tr><td class="c mono">0x02</td><td>InitMaster</td><td class="mono">02, Node, BaudRate(0..7)</td><td class="c">3</td><td class="mono">[02][n]</td></tr>
+        <tr><td class="c mono">0x03</td><td>ShutdownMaster</td><td class="mono">03</td><td class="c">1</td><td>—</td></tr>
+        <tr><td class="c mono">0x05</td><td>GetFirmwareVersion</td><td class="mono">05</td><td class="c">1</td><td class="mono">[05][n]</td></tr>
+        <tr><td class="c mono">0x06</td><td>SetMasterMode</td><td class="mono">06, Mode — TX без id!</td><td class="c">2</td><td class="mono">[06][n]</td></tr>
+        <tr><td class="c mono">0x07</td><td>GetMasterMode</td><td class="mono">07 — TX без id!</td><td class="c">1</td><td class="mono">[07][n]</td></tr>
+        <tr><td class="c mono">0x08</td><td>ScanNode</td><td class="mono">08, S_Node, E_Node</td><td class="c">3</td><td class="mono">[08][0]</td></tr>
+        <tr><td class="c mono">0x09</td><td>GetNodeList</td><td class="mono">09</td><td class="c">1</td><td class="mono">[09][0]</td></tr>
+        <tr><td class="c mono">0x0A</td><td>AddNode</td><td class="mono">0A, Node, AddMode, LE16(Delay), LE16(ResT/O)</td><td class="c">7</td><td class="mono">[0A][Node]</td></tr>
+        <tr><td class="c mono">0x0B</td><td>RemoveNode</td><td class="mono">0B, Node</td><td class="c">2</td><td class="mono">[0B][Node]</td></tr>
+        <tr><td class="c mono">0x0C</td><td>NMTGuarding</td><td class="mono">0C, Node, LE16(Guard), LiftTime</td><td class="c">5</td><td class="mono">[0C][Node]</td></tr>
+        <tr><td class="c mono">0x0D</td><td>NMTHeartbeat</td><td class="mono">0D, Node, LE16(Prod), LE16(Cons)</td><td class="c">6</td><td class="mono">[0D][Node]</td></tr>
+        <tr><td class="c mono">0x0E</td><td>NMTChangeState</td><td class="mono">0E, Node, State</td><td class="c">3</td><td class="mono">[0E][Node]</td></tr>
+        <tr><td class="c mono">0x0F</td><td>NMTGetState</td><td class="mono">0F, Node</td><td class="c">2</td><td class="mono">[0F][Node]</td></tr>
+        <tr><td class="c mono">0x10</td><td>SDOReadData</td><td class="mono">10, Node, LE16(Index), Sub</td><td class="c">5</td><td class="mono">[10][Node]</td></tr>
+        <tr><td class="c mono">0x11</td><td>SDOWriteData</td><td class="mono">11, Node, LE16(Idx), Sub, LE16(TDLen), TData[]</td><td class="c">7+TDLen</td><td class="mono">[11][Node]</td></tr>
+        <tr><td class="c mono">0x12</td><td>SDOAbortTransmit</td><td class="mono">12, Node, LE16(Idx), Sub, LE32(Abort)</td><td class="c">9</td><td class="mono">[12][Node]</td></tr>
+        <tr><td class="c mono">0x13</td><td>InstallPDO</td><td class="mono">13, Node, LE16(Cobid), RxTx, LE16(PDO_No)</td><td class="c">7</td><td class="mono">[13][Node]</td></tr>
+        <tr><td class="c mono">0x14</td><td>RemovePDO</td><td class="mono">14, Node, LE16(Cobid), Entry</td><td class="c">5</td><td class="mono">[14][Node]</td></tr>
+      </table>
+    </div>
+    <div>
+      <table class="tb tb2">
+        <tr><th class="c" style="width:8%">CLASS</th><th style="width:22%">Функция</th><th style="width:48%">PAYLOAD (после LEN)</th><th class="c" style="width:8%">LEN</th><th style="width:20%">Запись</th></tr>
+        <tr><td class="c mono">0x15</td><td>GetRxPDOID</td><td class="mono">15, Node</td><td class="c">2</td><td class="mono">[15][Node]</td></tr>
+        <tr><td class="c mono">0x16</td><td>GetTxPDOID</td><td class="mono">16, Node</td><td class="c">2</td><td class="mono">[16][Node]</td></tr>
+        <tr><td class="c mono">0x17</td><td>ChangeSYNCID</td><td class="mono">17, Node, LE16(Cobid)</td><td class="c">4</td><td class="mono">[17][Node]</td></tr>
+        <tr><td class="c mono">0x18</td><td>ChangeEMCYID</td><td class="mono">18, Node, LE16(Cobid)</td><td class="c">4</td><td class="mono">[18][Node]</td></tr>
+        <tr><td class="c mono">0x19</td><td>GetSYNCID</td><td class="mono">19, Node</td><td class="c">2</td><td class="mono">[19][Node]</td></tr>
+        <tr><td class="c mono">0x1A</td><td>GetEMCYID</td><td class="mono">1A, Node</td><td class="c">2</td><td class="mono">[1A][Node]</td></tr>
+        <tr><td class="c mono">0x1B</td><td>ReadLastEMCY</td><td class="mono">1B, Node</td><td class="c">2</td><td class="mono">[1B][Node]</td></tr>
+        <tr><td class="c mono">0x1C</td><td>InstallPDO_List</td><td class="mono">1C, Node, LE16(Cobid), RxTx, LE16(PDO_No), TxType, LE16(Timer), EntryUse, map[]×LE32</td><td class="c">11+4·EU</td><td class="mono">[1C][Node]</td></tr>
+        <tr><td class="c mono">0x1D</td><td>RemovePDO_List</td><td class="mono">1D, Node, LE16(Cobid), Entry</td><td class="c">5</td><td class="mono">[1D][Node]</td></tr>
+        <tr><td class="c mono">0x1E</td><td>SetSYNC_List</td><td class="mono">1E, Node, LE16(Cobid)</td><td class="c">4</td><td class="mono">[1E][Node]</td></tr>
+        <tr><td class="c mono">0x1F</td><td>SetEMCY_List</td><td class="mono">1F, Node, LE16(Cobid)</td><td class="c">4</td><td class="mono">[1F][Node]</td></tr>
+        <tr><td class="c mono">0x20</td><td>GetCyclicSYNCInfo</td><td class="mono">20</td><td class="c">1</td><td class="mono">[20][0]</td></tr>
+        <tr><td class="c mono">0x23</td><td>SetPDORemotePolling</td><td class="mono">23, PDOCnt, Cobids[]×LE16, LE16(Poll)</td><td class="c">(n+2)·2</td><td class="mono">[23][0]</td></tr>
+        <tr><td class="c mono">0x24</td><td>GetMultiPDOData</td><td class="mono">24, PDOCnt(≤25), Cobids[]×LE16</td><td class="c">(n+1)·2 ⚠</td><td class="mono">[24][0]</td></tr>
+        <tr><td class="c mono">0x27</td><td>GetCANStatus</td><td class="mono">27, 00 — TX id=0, запись по n ⚠</td><td class="c">2</td><td class="mono">[27][n]</td></tr>
+        <tr><td class="c mono">0x29</td><td>RemoveAndResetNode</td><td class="mono">29, Node</td><td class="c">2</td><td class="mono">[29][Node]</td></tr>
+        <tr><td class="c mono">0x2A</td><td>DelayAndResponse…</td><td class="mono">2A, Node, LE16(Delay), LE16(ResT/O) — строка 0x2A пересекает слоты ⚠</td><td class="c">6</td><td class="mono">[2A][Node]</td></tr>
+      </table>
+    </div>
+  </div>
+  <p style="font-size:8.4pt;color:var(--muted);margin-top:1.5mm">Запись <span class="mono">[…]</span> = строка таблицы
+  <span class="mono">g_pdo[s][класс][id]</span>. Обе половины — одна таблица, разбита для формата А4 альбомного.</p>
+</div>
+
+<!-- ================= 5. КОМАНДЫ: COB-ID И СОБЫТИЯ ================= -->
+<div class="page" data-sec="3 · Таблица команд — COB-ID и события">
+  <div class="kick">Раздел 3 · продолжение</div>
+  <h2>COB-ID-ориентированные классы (0x30..0x3A), события и служебные</h2>
+  <table class="tb">
+    <tr><th class="c" style="width:5%">CLASS</th><th style="width:17%">Функция</th><th style="width:46%">PAYLOAD команды (после LEN)</th><th class="c" style="width:9%">LEN</th><th style="width:23%">Запись ожидания</th></tr>
+    <tr><td class="c mono">0x30</td><td>PDOWrite</td><td class="mono">30, LE16(Cobid), Offset, DLen, Data[DLen], 0x00</td><td class="c">6+DLen</td><td class="mono">g_sdo[s][0][cob]</td></tr>
+    <tr><td class="c mono">0x30</td><td>PDOWrite_Fast</td><td class="mono">30, LE16(Cobid), Offset, DLen, Data[DLen], <b>0x01</b></td><td class="c">6+DLen</td><td>— без записи; err записи → 39/38</td></tr>
+    <tr><td class="c mono">0x31</td><td>PDORemote</td><td class="mono">31, LE16(Cobid), 0x00</td><td class="c">4</td><td class="mono">g_sdo[s][1][cob]</td></tr>
+    <tr><td class="c mono">0x31</td><td>PDORemote_Fast</td><td class="mono">31, LE16(Cobid), 0x01</td><td class="c">4</td><td>— без записи</td></tr>
+    <tr><td class="c mono">0x32</td><td>ChangePDOID</td><td class="mono">32, LE16(OldCobid), LE16(NewCobid) — кадр без id</td><td class="c">5</td><td class="mono">g_sdo[s][2][new]</td></tr>
+    <tr><td class="c mono">0x33</td><td>DynamicPDO</td><td class="mono">33, Node, LE16(Cobid), RxTx, Entry, LE32(EntryData)</td><td class="c">10</td><td class="mono">g_sdo[s][3][cob] — запись по Cobid, не по Node!</td></tr>
+    <tr><td class="c mono">0x34</td><td>PDOUseEntry</td><td class="mono">34, LE16(Cobid), Entry</td><td class="c">4</td><td class="mono">g_sdo[s][4][cob]</td></tr>
+    <tr><td class="c mono">0x35</td><td>PDOTxType</td><td class="mono">35, LE16(Cobid), TxType</td><td class="c">4</td><td class="mono">g_sdo[s][5][cob]</td></tr>
+    <tr><td class="c mono">0x36</td><td>PDOEventTimer</td><td class="mono">36, LE16(Cobid), LE16(Timer)</td><td class="c">5</td><td class="mono">g_sdo[s][6][cob]</td></tr>
+    <tr><td class="c mono">0x37</td><td>GetPDOMapInfo</td><td class="mono">37, LE16(Cobid)</td><td class="c">3</td><td class="mono">g_sdo[s][7][cob]</td></tr>
+    <tr><td class="c mono">0x38</td><td>GetPDOLastData</td><td class="mono">38, LE16(Cobid)</td><td class="c">3</td><td class="mono">g_sdo[s][8][cob] — флаг 0xFF → 15</td></tr>
+    <tr><td class="c mono">0x39</td><td>SendSYNCMsg</td><td class="mono">39, LE16(Cobid), LE16(Timer), LE32(Times) — кадр без id</td><td class="c">9</td><td class="mono">g_sdo[s][9][cob]</td></tr>
+    <tr><td class="c mono">0x3A</td><td>PDOInhibitTime</td><td class="mono">3A, LE16(Cobid), LE16(Time)</td><td class="c">5</td><td class="warn">⚠ отмены нет → 13; функция не ждёт</td></tr>
+    <tr><td class="c mono">0x41</td><td>ResponseMasterSDO</td><td class="mono">41, CMD(0x43..0x4F|0x60), LE16(Index), Sub, Data[Len]</td><td class="c">9</td><td class="mono">evt[s][1] (0x41)</td></tr>
+    <tr><td class="c mono">0x42</td><td>ResponseMasterPDO</td><td class="mono">42, LE16(CobId), Len, Data[Len]</td><td class="c">4+Len</td><td class="mono">evt[s][2] (0x42)</td></tr>
+    <tr><td class="c mono">0x49</td><td>MasterSendBootupMsg</td><td class="mono">49</td><td class="c">1</td><td class="warn">⚠ отмены нет → 13; ответ ищется в фантомной evt[s*3+9]</td></tr>
+  </table>
+
+  <div class="two" style="margin-top:4.5mm;">
+    <div>
+      <h3 style="margin-top:0">Служебные кадры (без класса записи)</h3>
+      <table class="tb">
+        <tr><th style="width:34%">Кадр</th><th>Байты</th><th>Назначение</th></tr>
+        <tr><td class="mono">3A 01 40</td><td>3</td><td>keep-alive — шлёт RX-поток каждые ≈5 мс</td></tr>
+        <tr><td class="mono">3A 01 03</td><td>3</td><td>выключение (ShutdownMaster)</td></tr>
+        <tr><td class="mono">3A 03 60 C id</td><td>5</td><td>отмена запроса, классы 1..0x2A и 0x40..0x48</td></tr>
+        <tr><td class="mono">3A 04 60 C id16</td><td>6</td><td>отмена запроса, классы 0x30..0x39</td></tr>
+        <tr><td class="mono">3A 02 22 node</td><td>4</td><td>«прислать следующий сегмент» (4-й байт — node!)</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Ответ-статус: два формата</h3>
+      <div id="fr-st2"></div>
+      <p style="font-size:9pt;margin-top:1mm">Для событий 0x40..0x42 формат как у узловых (LEN=4), но DLL читает
+      только <span class="mono">p[3]</span> — байт статуса записи <span class="mono">g_evt</span>.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 6. ОТВЕТЫ С ДАННЫМИ ================= -->
+<div class="page" data-sec="4 · Ответы с данными">
+  <div class="kick">Раздел 4</div>
+  <h2>Форматы ответов с данными</h2>
+
+  <h3 style="margin-top:1mm">SDO-чтение (класс 0x10) — обычный и abort</h3>
+  <div id="fr-sdo"></div>
+
+  <h3>Сегментированный приём (Total ≥ 0x400): «A» (0x41) — первый сегмент, 0 — продолжение</h3>
+  <div id="fr-seg"></div>
+
+  <div class="two" style="margin-top:3mm;">
+    <div>
+      <h3 style="margin-top:0">Прочие ответы (данные при статусе 0)</h3>
+      <table class="tb tb2">
+        <tr><th class="c" style="width:12%">Класс</th><th>Данные ответа</th></tr>
+        <tr><td class="c mono">0x05</td><td class="mono">LE16(FirmwareVersion)</td></tr>
+        <tr><td class="c mono">0x07</td><td class="mono">Mode</td></tr>
+        <tr><td class="c mono">0x08/09</td><td>16 байт: бит i — узел i+1 (скан / список)</td></tr>
+        <tr><td class="c mono">0x0F</td><td><span class="mono">State</span> — 4=Stop, 5=Operational, 127=Pre-op</td></tr>
+        <tr><td class="c mono">0x15/16</td><td>список COB-ID: LEN/2 слов LE16; <span class="mono">*PDO_Cnt = LEN/2</span></td></tr>
+        <tr><td class="c mono">0x19/1A</td><td class="mono">LE16(Cobid)</td></tr>
+        <tr><td class="c mono">0x1B</td><td><span class="mono">[IsNew][EMCY 8Б]</span> — IsNew=0xFF → CPM_DataEmpty (15)</td></tr>
+        <tr><td class="c mono">0x20</td><td>5 записей {LE16 Cobid, LE16 Timer, LE32 Times} — всегда 5, вне данных нули</td></tr>
+        <tr><td class="c mono">0x24</td><td class="mono">[n][IsNew[n]][DLen[n]][Data…]</td></tr>
+        <tr><td class="c mono">0x27</td><td>копия LEN байт → <span class="mono">*bStatus</span> (интересен первый)</td></tr>
+        <tr><td class="c mono">0x31</td><td>PDO-данные целиком, <span class="mono">*DLen = LEN</span></td></tr>
+        <tr><td class="c mono">0x37</td><td class="mono">[LE16 PDONo][RxTx][TxType][LE16 Timer][EntryCnt][map×LE32]</td></tr>
+        <tr><td class="c mono">0x38</td><td><span class="mono">[FLAG][PDO data]</span> — FLAG=0xFF → 15</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Два пути приёма сегментов</h3>
+      <table class="tb">
+        <tr><th style="width:28%">Total</th><th>Куда пишутся данные</th><th>Завершение</th></tr>
+        <tr><td class="c">&lt; 0x400</td><td>память: <span class="mono">REQ_REC.buf</span> (malloc total+4, первые 4 Б — заголовок marker+idx+sub)</td><td class="c mono">len-4 == total → status=0</td></tr>
+        <tr><td class="c">≥ 0x400</td><td>файл <span class="mono">%d_%d_%02X%02X_%02X.seg</span> (slot, node, <b>il, ih</b>, sub), fopen→append→fclose</td><td class="c mono">len == total → status=0</td></tr>
+      </table>
+      <div class="callout" style="margin-top:2.5mm"><span class="t">Квирк SDOReadFile:</span> чтение ищет
+      <span class="mono">%d_%d_%04X_%02X.seg</span> (slot, node, <b>Index одним полем</b>, sub) — полубайты индекса
+      переставлены относительно приёма; имена совпадают только при равных байтах индекса (0x1212). Ответы
+      Total &lt; 0x400 в файл не пишутся вовсе — для них SDOReadFile всегда вернёт <b>15</b>.</div>
+      <div class="callout b" style="margin-top:2.5mm"><span class="t">Переполнение:</span> принято больше, чем
+      объявлено в Total → статус записи = <b>CPM_SegLenErr (22)</b>.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 7. СОБЫТИЯ 0x40 ================= -->
+<div class="page" data-sec="5 · События 0x40, очереди и ISR">
+  <div class="kick">Раздел 5</div>
+  <h2>События класса 0x40, очереди и ISR</h2>
+
+  <h3 style="margin-top:1mm">Кадр события: маска в p[3], поля с p[4] в порядке битов маски (от 0x40 к 0x01)</h3>
+  <div id="fr-evt"></div>
+
+  <table class="tb" style="margin-top:2mm">
+    <tr><th class="c" style="width:7%">Бит</th><th style="width:17%">Событие</th><th style="width:29%">Поля в кадре (с p[4])</th><th style="width:23%">Очередь (256 зап., запись)</th><th style="width:24%">ISR / геттер</th></tr>
+    <tr><td class="c mono">0x40</td><td>BootUp</td><td class="mono">Node</td><td class="mono">g_qBoot {slot,node}</td><td>BootUpISR · GetBootUpNodeAfterAdd</td></tr>
+    <tr><td class="c mono">0x20</td><td>EMCY</td><td class="mono">9 байт «как есть» ⚠ геттер: [узел][данные 8]</td><td class="mono">g_qEmcy {slot,b[9]}</td><td>EMCYISR · GetEMCYData</td></tr>
+    <tr><td class="c mono">0x10</td><td>NMT-error</td><td class="mono">Node, Mode</td><td class="mono">g_qNmt {slot,node,mode}</td><td>NMTErrISR · GetNMTError</td></tr>
+    <tr><td class="c mono">0x08</td><td>SDO-чтение к мастеру</td><td class="mono">pad, LE16 Index, Sub</td><td class="mono">g_qRsdo {slot,pad,idx,sub}</td><td>ReadSDOISR · GetMasterReadSDOEvent</td></tr>
+    <tr><td class="c mono">0x04</td><td>SDO-запись к мастеру</td><td class="mono">Len, данные Len байт (внутри x,idx16,sub,data)</td><td class="mono">g_qWsdo {slot,len,d[9]}</td><td>WriteSDOISR · GetMasterWriteSDOEvent ⚠ idx с d[1]</td></tr>
+    <tr><td class="c mono">0x02</td><td>Remote-PDO к мастеру</td><td class="mono">LE16 CobId</td><td class="mono">g_qRpdo {slot,cobid}</td><td>RemotePDOISR · GetMasterRemotePDOEvent</td></tr>
+    <tr><td class="c mono">0x01</td><td>Rx-PDO к мастеру</td><td class="mono">LE16 CobId, Len, Data[Len]</td><td class="mono">g_qXpdo {slot,cobid,len,d[8]}</td><td>RxPDOISR · GetMasterRxPDOEvent</td></tr>
+  </table>
+
+  <div id="fig-isr-order" style="margin-top:2.5mm"></div>
+  <div class="figcap">Порядок опроса ISR (каждые ≈5 мс, только непустые очереди).</div>
+
+  <div class="two" style="margin-top:2.5mm;">
+    <div>
+      <h3 style="margin-top:0">Правила очередей</h3>
+      <ul style="margin:0;padding-left:5mm;font-size:9.4pt;line-height:1.45">
+        <li>Очереди <b>глобальные</b> (все слоты), по 256 записей; счётчики head/tail — u8.</li>
+        <li>При переполнении head догоняет tail (запись затирается), при равенстве — оба +1.</li>
+        <li>Геттер снимает элемент с <b>tail до</b> поиска порта; слот → COM-порт поиском по <span class="mono">PORT[i].slot</span>; пусто/не найдено → <b>15</b>.</li>
+        <li>ShutdownMaster сбрасывает все очереди, <b>кроме</b> счётчиков BootUp.</li>
+        <li>Кадр 0x40 также пишет <span class="mono">evt[s*3]</span>: data = маска, status = 0.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="margin-top:0">ISR</h3>
+      <p style="margin-bottom:1mm;font-size:9.3pt">Вызываются из RX-потока (не из контекста приложения!).</p>
+      <div class="callout" style="margin-top:2mm"><span class="t">Квирки геттеров:</span> FireEvent копирует поля
+      «как есть», а EMCY-геттер считает первый байт поля узлом (данные — остальные 8); WriteSDO-геттер берёт
+      индекс с <span class="mono">d[1..2]</span>, sub — <span class="mono">d[3]</span>, данные — с <span class="mono">d[4]</span>.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 8. ЗАПИСИ ОЖИДАНИЯ ================= -->
+<div class="page" data-sec="6 · Записи ожидания и статусы">
+  <div class="kick">Раздел 6</div>
+  <h2>Записи ожидания и семантика статусов</h2>
+
+  <h3 style="margin-top:1mm">REQ_REC — 24 байта (единица ожидания ответа)</h3>
+  <div id="fr-reqrec"></div>
+
+  <div class="two" style="margin-top:4mm;">
+    <div>
+      <h3 style="margin-top:0">Семантика status в CheckResponse</h3>
+      <table class="tb">
+        <tr><th class="c" style="width:14%">status</th><th>Поведение</th></tr>
+        <tr><td class="c mono">0xFF</td><td>пусто: <span class="mono">GetTickCount() ≤ t0+timeout</span> → <b>CPM_Wait (40)</b>; иначе сброс записи → <b>CPM_Timeout (35)</b></td></tr>
+        <tr><td class="c mono">0x28 «(»</td><td>устройство выполняет: status ← 0xFF; в окне таймаута → <b>CPM_Processing (41)</b>; иначе → <b>35</b></td></tr>
+        <tr><td class="c mono">иное</td><td><b>доставка</b>: <span class="mono">*pStatus</span>, <span class="mono">*pLen</span>, копия <span class="mono">buf</span> (0&lt;len&lt;0x400), free, сброс → <b>0</b></td></tr>
+      </table>
+      <div class="callout" style="margin-top:2.5mm"><span class="t">Совпадение кодов не случайно:</span>
+      CPM_Wait (40) = код ASCII «(», CPM_Processing (41) — соседний. Удобство оригинала:
+      возвращая 40/41, функции «прозрачно» пробрасывают статусы прошивки.</div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">EVT_REC — 12 байт (события 0x40..0x42)</h3>
+      <div id="fr-evtrec"></div>
+      <div class="figcap">evt[s][0] — маска последнего кадра 0x40; evt[s][1] / evt[s][2] — подтверждения ResponseMasterSDO / PDO.</div>
+      <h3>Адресация записей</h3>
+      <table class="tb">
+        <tr><th>Таблица</th><th>Формула</th><th>Заполнение при старте</th></tr>
+        <tr><td class="mono">g_pdo</td><td class="mono">(s*42+cmd)*128 + id</td><td>flag=0, status=0xFF, buf=NULL</td></tr>
+        <tr><td class="mono">g_sdo</td><td class="mono">(s*11+cmd-0x30)*2047 + id</td><td>то же</td></tr>
+        <tr><td class="mono">g_evt</td><td class="mono">s*3 + (cmd-0x40)</td><td>flag=0, <b>status=0xFF</b>, data=0</td></tr>
+      </table>
+      <p style="font-size:9pt;margin-top:1.5mm">Выделение: <span class="mono">calloc</span> в DllMain —
+      43008 + 180096 записей (≈ 5,3 МБ). Сброс при ShutdownMaster — по всем записям слота.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 9. FSM: ЖИЗНЕННЫЙ ЦИКЛ ЗАПИСИ ================= -->
+<div class="page" data-sec="7 · Диаграмма состояний: запись запроса">
+  <div class="kick">Раздел 7 · диаграммы состояний</div>
+  <h2>Жизненный цикл записи запроса (REQ_REC)</h2>
+  <div id="st-rec"></div>
+  <div class="figcap">Рис. 7.1 — Состояния записи от отправки до выборки результата. Зелёная дуга — нормальная доставка,
+  оранжевое — отмена/обработка, пунктирная плашка — таймаут.</div>
+  <div class="callout b" style="margin-top:3mm"><span class="t">Тонкость:</span> MarkPending ставит только flag=1 и t0,
+  <b>не сбрасывая старый status</b>. Поэтому повторная отправка поверх «липкой» записи (например, non-block InitMaster
+  после неответившего устройства) завершается немедленно по старому статусу — именно так повторный block-InitMaster
+  в оригинале «дожидается» висящий запрос без новых кадров.</div>
+</div>
+
+<!-- ================= 10. FSM: CHECKRESPONSE ================= -->
+<div class="page" data-sec="7 · Диаграмма состояний: CheckResponse">
+  <div class="kick">Раздел 7 · диаграммы состояний</div>
+  <h2>CheckResponse — принятие решения</h2>
+  <div id="st-check"></div>
+  <div class="figcap">Рис. 7.2 — Один вызов = один шаг. Ожидающие функции крутят этот цикл с Sleep(1).</div>
+  <div class="callout" style="margin-top:3mm"><span class="t">Особенность узловых классов:</span> после «(» у
+  <span class="mono">g_pdo</span>-ветки есть вторая, всегда ложная проверка окна (<span class="mono">0x180001311</span>) —
+  на поведение не влияет, воспроизведена для точности.</div>
+</div>
+
+<!-- ================= 11. FSM: RX-ПОТОК ================= -->
+<div class="page" data-sec="7 · Диаграмма состояний: сборка кадров RX-потоком">
+  <div class="kick">Раздел 7 · диаграммы состояний</div>
+  <h2>RX-поток: сборка кадров из потока байт</h2>
+  <div id="st-rx"></div>
+  <div class="figcap">Рис. 7.3 — Байтовый автомат приёмника (на каждый буфер до 512 байт, цикл ≈ 1 мс).</div>
+  <div class="two" style="margin-top:3mm">
+    <div class="callout b"><span class="t">Сброс сборщика:</span> 10 неудачных чтений подряд
+    (ошибка или 0 байт) — состояние ← СКАН, накопитель очищается.</div>
+    <div class="callout b"><span class="t">Диспетчер OnFrame:</span> статус-кадры (бит 7 класса) → запись/событие;
+    данные 0x31/0x37/0x38 → g_sdo; 0x40 → очереди событий; прочие данные → g_pdo; 0x10 с маркером «A»/0 → OnSdoReadSegment.</div>
+  </div>
+</div>
+
+<!-- ================= 12. FSM: СЛОТ + INITMASTER ================= -->
+<div class="page" data-sec="7 · Диаграммы состояний: слот и InitMaster">
+  <div class="kick">Раздел 7 · диаграммы состояний</div>
+  <h2>Жизненный цикл слота и поток InitMaster</h2>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Состояния слота</h3>
+      <div id="st-slot"></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Логика InitMaster</h3>
+      <div id="st-init"></div>
+    </div>
+  </div>
+  <div class="callout" style="margin-top:2.5mm"><span class="t">Нюансы:</span> при неудаче рукопожатия порт
+  <b>остаётся открытым</b> (слот занят, мастер не инициализирован — все функции дадут <b>7</b>). KillRxThread
+  завершает старый RX-поток через TerminateThread. Ошибки OpenCom: порт=0 → <b>3</b>, уже 8 портов → <b>4</b>,
+  CreateFile/SetCommState → <b>2</b>.</div>
+</div>
+
+<!-- ================= 13. FSM: EDS ================= -->
+<div class="page" data-sec="7 · Диаграмма состояний: EDS-конфигуратор">
+  <div class="kick">Раздел 7 · диаграммы состояний</div>
+  <h2>EDS-конфигуратор: состояния g_syncStatus</h2>
+  <div id="st-eds"></div>
+  <div class="figcap">Рис. 7.5 — «Липкие» итоги: значение читается до KillSyncThread и держится до следующего запуска конфигурации.</div>
+
+  <div class="two" style="margin-top:4mm">
+    <div>
+      <h3 style="margin-top:0">Шаги конфигурации (поток / синхронно)</h3>
+      <table class="tb tb2">
+        <tr><th class="c" style="width:8%">№</th><th>Действие</th><th style="width:34%">Отказ → статус</th></tr>
+        <tr><td class="c">1</td><td class="mono">AddNode(node, 2, delay, timeout)</td><td class="mono">код AddNode</td></tr>
+        <tr><td class="c">2</td><td>секция <span class="mono">[1000]</span> отсутствует</td><td class="mono">0x33</td></tr>
+        <tr><td class="c">3</td><td class="mono">NMTChangeState(node, 1)</td><td>—</td></tr>
+        <tr><td class="c">4</td><td><span class="mono">[1005]</span> → SetSYNC_List</td><td class="mono">не разобрано → 0x33; код SetSYNC</td></tr>
+        <tr><td class="c">5</td><td><span class="mono">[1014]</span> → SetEMCY_List (1..0x7FF)</td><td class="mono">не разобрано → 0x33; вне диапазона — пропуск</td></tr>
+        <tr><td class="c">6</td><td>RPDO <span class="mono">[1400+i]</span> → InstallPDO_List, до первой секции без sub1</td><td class="mono">код InstallPDO_List</td></tr>
+        <tr><td class="c">7</td><td>TPDO <span class="mono">[1800+i]</span> → то же + sub5 (event timer)</td><td class="mono">код InstallPDO_List</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Что возвращает сам EDS_Load</h3>
+      <table class="tb tb2">
+        <tr><th class="c" style="width:13%">BlockMode</th><th style="width:43%">Состояние слота</th><th>Возврат</th></tr>
+        <tr><td class="c" rowspan="3"><b>1</b></td><td>статус «(»</td><td>ждёт Sleep(1) → итог после KillSyncThread</td></tr>
+        <tr><td>код ошибки (≠0, ≠ «(»)</td><td>он же («липкий»)</td></tr>
+        <tr><td>свободен</td><td>конфигурация синхронно → итог</td></tr>
+        <tr><td class="c" rowspan="3"><b>0</b></td><td>статус «(»</td><td class="mono">CPM_Wait (40) — опросить снова</td></tr>
+        <tr><td>код ошибки</td><td>он же</td></tr>
+        <tr><td>свободен</td><td>запуск потока → <span class="mono">CPM_Processing (41)</span></td></tr>
+      </table>
+      <p style="font-size:9pt;margin-top:1.5mm">Разбор значений — <span class="mono">$NODEID</span> в любом регистре
+      символа, формы <span class="mono">N+$NODEID</span> и <span class="mono">0x80+$NODEID</span>; hex при
+      <span class="mono">0x</span>, иначе десятичное; нечисловая строка ошибкой не считается.</p>
+    </div>
+  </div>
+</div>

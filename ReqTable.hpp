@@ -15,6 +15,7 @@
 // реализация — ReqTable.cpp.
 
 #include <stdint.h>
+#include <memory>
 #include "ProtocolDefs.hpp"  // DEV_EMPTY
 
 #pragma pack(push, 1)
@@ -85,8 +86,8 @@ class ReqTable {
   void resetAll(void);
 
  private:
-  REQ_REC *pdoTbl;
-  REQ_REC *sdoTbl;
+  REQ_REC *pdoTable;
+  REQ_REC *sdoTable;
 };
 
 #endif  // REQTABLE_HPP

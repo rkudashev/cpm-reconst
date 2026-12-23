@@ -1,0 +1,190 @@
+<script>
+/* ================== ДИАГРАММЫ ПОСЛЕДОВАТЕЛЬНОСТИ ================== */
+
+SEQ(document.getElementById('sq-init'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'InitMaster(port, node=5, baud=1, block=1)'},
+    {t:'self', a:'dll', l:'OpenCom: CreateFile \\\\.\\COMx, 921600 8N1  (порт 0 → 3 · 8 портов → 4 · CreateFile → 2)'},
+    {t:'msg', a:'dll', b:'dev', l:"'$00M\\0' — ASCII-рукопожатие", mono:true},
+    {t:'ret', a:'dev', b:'dll', l:"'!007565CPM…' · Sleep(10), ≤ 10 попыток × Sleep(5) — срыв → CPM_ComPortErr (3)"},
+    {t:'msg', a:'dll', b:'dev', l:"':' 03 02 05 03 — init-кадр (node 5, baud 1)", mono:true},
+    {t:'self', a:'dll', l:'MarkPending(g_pdo[s][02][5]) · StartRxThread'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 03 60 02 05 — CancelRequest", mono:true},
+    {t:'frame', label:'BlockMode = 1: цикл CheckResponse (Sleep 1)', items:[
+      {t:'msg', a:'dev', b:'dll', l:'82 05 xx 28 — «(» — принято, выполняется', mono:true},
+      {t:'msg', a:'dll', b:'dev', l:"':' 03 60 02 05 — отмена «(»", mono:true},
+      {t:'msg', a:'dev', b:'dll', l:'82 05 xx 00 — готово', mono:true}
+    ]},
+    {t:'ret', a:'dll', b:'app', l:'0 · g_nodeId[slot] = 5'},
+    {t:'frame', kind:'opt', label:'BlockMode = 0', items:[
+      {t:'ret', a:'dll', b:'app', l:'CPM_Processing (41) — сразу после отправки; повторный вызов дождёт ответ'}
+    ]}
+  ]
+});
+
+SEQ(document.getElementById('sq-typ'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'NMTGuarding(port, node=5, 500, 5, block=1)'},
+    {t:'note', over:['dll'], l:'pre-check: g_pdo[s][0C][5].flag == 1 → дождаться висящий запрос (статус / отмена → 40)'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 05 0C 05 F4 01 05 — команда", mono:true},
+    {t:'msg', a:'dll', b:'dev', l:"':' 03 60 0C 05 — отмена", mono:true},
+    {t:'frame', label:'альтернатива', branches:[
+      {label:'[block = 1]', items:[
+        {t:'msg', a:'dev', b:'dll', l:'8C 05 xx 28 — «(»', mono:true},
+        {t:'msg', a:'dll', b:'dev', l:"':' 03 60 0C 05 — отмена «(»", mono:true},
+        {t:'msg', a:'dev', b:'dll', l:'8C 05 xx 00 — готово', mono:true},
+        {t:'ret', a:'dll', b:'app', l:'0 · выходной буфер ← данные (при статусе ≠ 0 — возвращён байт статуса)'}
+      ]},
+      {label:'[block = 0]', items:[
+        {t:'ret', a:'dll', b:'app', l:'CPM_Processing (41) — сразу; доставку заберёт последующий вызов'}
+      ]},
+      {label:'[ошибка WriteFile]', items:[
+        {t:'ret', a:'dll', b:'app', l:'39 (WriteFile failed) / 38 (записаны не все байты)'}
+      ]}
+    ]}
+  ]
+});
+
+SEQ(document.getElementById('sq-sdo'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'SDOReadData(port, node=5, 0x0A00, sub=1, …)'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 05 10 05 00 0A 01 — чтение (idx LE16: 0x0A00 → 00 0A)", mono:true},
+    {t:'msg', a:'dll', b:'dev', l:"':' 03 60 10 05 — отмена", mono:true},
+    {t:'msg', a:'dev', b:'dll', l:'90 05 00 0A 01 04 12 34 56 78 — данные (idx уже BE: 0A 00)', mono:true},
+    {t:'note', over:['dll'], l:'OnFrame: маркер p[3] ≠ «A»/0 → не сегмент; buf ← заголовок+данные, status = 0'},
+    {t:'ret', a:'dll', b:'app', l:'0 · *RDLen = len−4 = 4 · RData ← 12 34 56 78'},
+    {t:'frame', label:'альтернатива', branches:[
+      {label:'[FLAG & 0x80 — SDO abort]', items:[
+        {t:'msg', a:'dev', b:'dll', l:'90 05 80 0A 00 01 <LE32 abort-код>', mono:true},
+        {t:'ret', a:'dll', b:'app', l:'CPM_Abort (25) · *RDLen = 4 · RData ← код abort'}
+      ]},
+      {label:'[доставка со статусом ≠ 0]', items:[
+        {t:'ret', a:'dll', b:'app', l:'байт статуса устройства «как есть»'}
+      ]}
+    ]}
+  ]
+});
+
+SEQ(document.getElementById('sq-seg'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'SDOReadData(port, node=5, 0x1000, 0) — объект 0x800 Б'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 05 10 05 00 10 00", mono:true},
+    {t:'msg', a:'dev', b:'dll', l:"10 05 «A» 10 00 01 00 08 00 <≤236 Б> — первый сегмент", mono:true},
+    {t:'note', over:['dll'], l:'total ≥ 0x400 → файловый путь: «<slot>_5_0010_00.seg» — имя из (slot, node, il, ih, sub)'},
+    {t:'frame', label:'пока len < total', items:[
+      {t:'msg', a:'dll', b:'dev', l:"':' 02 22 05 — прислать следующий сегмент", mono:true},
+      {t:'msg', a:'dev', b:'dll', l:'10 05 00 10 00 01 <данные>', mono:true},
+      {t:'note', over:['dll'], l:'дописать в файл (fseek END → fwrite); len += LEN − 9'}
+    ]},
+    {t:'msg', a:'dev', b:'dll', l:'последний кусок: len == total → status = 0', mono:true},
+    {t:'ret', a:'dll', b:'app', l:'0 — SDOReadData дожидается готового статуса'},
+    {t:'note', over:'all', fill:C.accSoft, stroke:C.acc, tc:C.acc,
+     l:'SDOReadFile ищет «…_1000_00.seg» (Index одним полем) — файл приёма «…_0010_…» не найдёт → 15;\nсовпадёт только при равных байтах индекса (0x1212). total < 0x400 — файл не создаётся вовсе → SDOReadFile всегда 15'}
+  ]
+});
+
+SEQ(document.getElementById('sq-wr'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'SDOWriteData(port, node=5, 0x1017, 0, TDLen=2, 12 34)'},
+    {t:'self', a:'dll', l:'pre-check flag == 1: доставка → разбор · «(» → отмена (ошибка → её код) · non-block → 40'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 09 11 05 17 10 00 02 00 12 34 — запись", mono:true},
+    {t:'msg', a:'dll', b:'dev', l:"':' 03 60 11 05 — отмена", mono:true},
+    {t:'frame', label:'альтернатива', branches:[
+      {label:'[block, ответ без abort]', items:[
+        {t:'msg', a:'dev', b:'dll', l:'91 05 00 <эхо заголовка + данные>', mono:true},
+        {t:'ret', a:'dll', b:'app', l:'0 · *RDLen = len − 4'}
+      ]},
+      {label:'[SDO abort в ответе]', items:[
+        {t:'msg', a:'dev', b:'dll', l:'91 05 80 <…>', mono:true},
+        {t:'ret', a:'dll', b:'app', l:'CPM_Abort (25) · *RDLen = 4 · RData ← код'}
+      ]},
+      {label:'[block = 0]', items:[
+        {t:'ret', a:'dll', b:'app', l:'CPM_Processing (41)'}
+      ]}
+    ]}
+  ]
+});
+
+SEQ(document.getElementById('sq-rx'), {
+  w:1010, actors:A3, items:[
+    {t:'frame', label:'каждые ≈ 1 мс', items:[
+      {t:'self', a:'dll', l:'ComRead ≤ 512 Б → сборка кадров (state 0/1/2) → OnFrame: записи · очереди · сегменты'}
+    ]},
+    {t:'frame', label:'каждую 5-ю итерацию (≈ 5 мс)', items:[
+      {t:'self', a:'dll', l:'ISR по непустым очередям (7 групп, порядок — рис. 5.1)'},
+      {t:'msg', a:'dll', b:'dev', l:"':' 01 40 — keep-alive", mono:true}
+    ]},
+    {t:'note', over:'all', l:'ответ на keep-alive не ожидается; кадры устройства обрабатываются в контексте RX-потока DLL'}
+  ]
+});
+
+SEQ(document.getElementById('sq-off'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'ShutdownMaster(port)'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 01 03 — выключение", mono:true},
+    {t:'note', over:['dll'], l:'ошибка записи → 39 / 38 — немедленно'},
+    {t:'self', a:'dll', l:'KillRxThread (TerminateThread)'},
+    {t:'self', a:'dll', l:'g_nodeId ← FF · сброс всех записей слота · очереди (кроме BootUp)'},
+    {t:'self', a:'dll', l:'CloseCom: slot ← 8 · hCom ← 0 · g_openCount −−'},
+    {t:'ret', a:'dll', b:'app', l:'0'}
+  ]
+});
+
+SEQ(document.getElementById('sq-eds'), {
+  w:1010, actors:[
+    {k:'app', t:'ПРИЛОЖЕНИЕ', sub:'опрос по таймеру'},
+    {k:'api', t:'DLL · EDS_Load', sub:'g_syncStatus'},
+    {k:'thr', t:'EDS-поток', sub:'FUN_18000abe0'},
+    {k:'dev', t:'УСТРОЙСТВО', sub:'прошивка-шлюз'}
+  ],
+  items:[
+    {t:'msg', a:'app', b:'api', l:'EDS_Load(port, node=7, «dev.eds», 10, 100, block=0)'},
+    {t:'self', a:'api', l:'запомнить path/slot/node/delay/timeout (path копируется БЕЗ NUL!)'},
+    {t:'self', a:'api', l:'CreateThread · g_syncStatus ← «(»   (статус «(» → 40; ошибка → код «липкий»)'},
+    {t:'ret', a:'api', b:'app', l:'CPM_Processing (41)'},
+    {t:'frame', label:'поток конфигурации', items:[
+      {t:'self', a:'thr', l:'чтение EDS → 0x32 · нет [1000] → 0x33'},
+      {t:'msg', a:'thr', b:'dev', l:"':' 07 0A 07 02 0A 00 64 00 — AddNode(mode 2)", mono:true},
+      {t:'msg', a:'thr', b:'dev', l:"':' 03 0E 07 01 — NMT: запустить узел", mono:true},
+      {t:'msg', a:'thr', b:'dev', l:"':' 04 1E 07 80 00 — [1005] → SetSYNC_List", mono:true},
+      {t:'msg', a:'thr', b:'dev', l:"':' 04 1F 07 87 00 — [1014] → SetEMCY_List", mono:true},
+      {t:'msg', a:'thr', b:'dev', l:"':' 0F 1C 07 <pdo, map×LE32> — InstallPDO_List, …до секции без sub1", mono:true},
+      {t:'self', a:'thr', l:'g_syncStatus ← 0 (или 0x32 / 0x33 / код отказа)'}
+    ]},
+    {t:'frame', kind:'opt', label:'опрос приложением', items:[
+      {t:'msg', a:'app', b:'api', l:'EDS_Load(…, block=0)'},
+      {t:'ret', a:'api', b:'app', l:'40 — выполняется … затем итог: 0 / 50 / 51 / код'}
+    ]}
+  ]
+});
+
+SEQ(document.getElementById('sq-slave'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'app', b:'dll', l:'ResponseMasterSDO(port, ResType=0, 0x1008, 0, Len=4, data)'},
+    {t:'note', over:['dll'], l:'ResType=0 и Len ∉ 1..4 → CPM_DataLenErr (36) сразу; CMD = 0x43|((4-Len)<<2) → 0x4F'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 09 41 4F 08 10 00 <data ×4>", mono:true},
+    {t:'self', a:'dll', l:'evt[s][1]: flag = 1, t0 = GetTickCount()'},
+    {t:'msg', a:'dll', b:'dev', l:"':' 03 60 41 00 — отмена", mono:true},
+    {t:'frame', label:'WaitAck: цикл CheckResponse(0x41)', items:[
+      {t:'msg', a:'dev', b:'dll', l:'C1 xx xx 28 — «(» → DLL повторяет отмену', mono:true},
+      {t:'msg', a:'dev', b:'dll', l:'C1 xx xx 00 — подтверждено', mono:true}
+    ]},
+    {t:'ret', a:'dll', b:'app', l:'байт статуса подтверждения (таймаут → 35; отмена не удалась → её код)'}
+  ]
+});
+const capSlave = 'ResponseMasterPDO — то же: «: (4+Len) 42 <cobid LE16> <len> <data>», подтверждение через evt[s][2] (0x42).';
+
+SEQ(document.getElementById('sq-evt'), {
+  w:1010, actors:A3, items:[
+    {t:'msg', a:'dev', b:'dll', l:'3A 05 40 00 00 40 05 — событие: BootUp узла 5 (маска 0x40)', mono:true},
+    {t:'self', a:'dll', l:'FireEvent: g_qBoot ← {slot, node} · evt[s*3].data = маска, status = 0'},
+    {t:'msg', a:'app', b:'dll', l:'GetBootUpNodeAfterAdd(&port, &node)'},
+    {t:'self', a:'dll', l:'pop g_qBoot[tail] → COM-порт ← поиск PORT[i].slot == slot'},
+    {t:'ret', a:'dll', b:'app', l:'0 · node = 5 · port = …   (пусто / слот не найден → CPM_DataEmpty 15)'}
+  ]
+});
+
+decorate();
+</script>
+</body>
+</html>

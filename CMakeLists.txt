@@ -1,9 +1,10 @@
 # CMake-сборка реконструкции I7565CPM: DLL/.so + дифференциальный харнесс.
 # ЧЕТЫРЕ конфигурации — CMakePresets.json:
 #   win64   — Windows x64 (mingw-w64, кросс): I7565CPM_rebuilt.dll + testharness.exe
-#   win32   — Windows x86 (mingw-w64, кросс): build-mingw32/I7565CPM_rebuilt.dll
-#   linux64 — Linux x64 (хостовый g++):       build-linux64/libI7565CPM_rebuilt.so
-#   linux32 — Linux x86 (g++ -m32, multilib): build-linux32/libI7565CPM_rebuilt.so
+#   win32   — Windows x86 (mingw-w64, кросс): build/win32/I7565CPM_rebuilt.dll
+#   linux64 — Linux x64 (хостовый g++):       build/linux64/libI7565CPM_rebuilt.so
+#   linux32 — Linux x86 (g++ -m32, multilib): build/linux32/libI7565CPM_rebuilt.so
+# Каталоги сборки — свои для каждой конфигурации, внутри проекта: build/<пресет>.
 #
 # Инструменты в образе cpm-dev (см. re_scripts/Dockerfile.cpm-dev); тулчейны —
 # re_scripts/*.toolchain.cmake; удобная обёртка — re_scripts/build_cmake.sh:
@@ -16,6 +17,8 @@
 #   I7565CPM_reconstructed/I7565CPM_rebuilt.dll   (NEW_DLL в test/run_all.py)
 #   I7565CPM_reconstructed/test/testharness.exe   (HARNESS   в test/run_all.py)
 # Прочие конфигурации пишут артефакты в свой build-каталог (не мешают win64).
+# Покрытие: отдельный каталог build/cov (перезаписывает те же артефакты, что и
+# win64 — после него пересобрать win64 с --clean-first).
 # Тест прогоняется на Windows-хосте (run_all.py); Linux-сборки — ядро протокола
 # для статанализа (valgrind) и будущих портов, харнесс на них не собирается
 # (test/ целиком на windows.h).
@@ -97,7 +100,7 @@ endif()
 # --report-type проверок не добавляет — подписывает находки ядра номерами правил и
 # классификацией (Required/Advisory) по встроенной таблице соответствия.
 # Стандарт выбирается кэш-переменной CPPCHECK_REPORT_TYPE; MISRA C:2012 (аддон для C)
-# сознательно не используется. Прогон: cmake --build build-mingw --target cppcheck
+# сознательно не используется. Прогон: cmake --build build/win64 --target cppcheck
 find_program(CPPCHECK_EXECUTABLE cppcheck)
 if(NOT CPPCHECK_EXECUTABLE)
     message(FATAL_ERROR "cppcheck не найден (в образе cpm-dev: /usr/local/bin/cppcheck 2.17)")
@@ -113,6 +116,9 @@ if(WIN32)
 else()
   set(CPPCHECK_EXCLUDE -i ${CMAKE_CURRENT_SOURCE_DIR}/platform/win)
 endif()
+# Каталоги сборки лежат внутри проекта — из анализа они исключаются (иначе
+# cppcheck уйдёт в CMakeFiles и собственный кэш). Отсутствующий build/ не мешает.
+list(APPEND CPPCHECK_EXCLUDE -i ${CMAKE_CURRENT_SOURCE_DIR}/build)
 add_custom_target(cppcheck
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/cppcheck-bdd"
     COMMAND ${CPPCHECK_EXECUTABLE}

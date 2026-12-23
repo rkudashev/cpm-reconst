@@ -203,6 +203,12 @@ struct MockCfg {
   int holdCls;              // класс: запрос «замораживается» без ответа до кадра releaseCls
   int releaseCls;           // класс-триггер: ответ на него, затем — замороженный ответ
   volatile int heldActive;  // запрос holdCls + его отмена отправлены: вызывающий ждёт внутри DLL
+  // --- [verify] расширение только для проверки точности реконструкции ---
+  int sdoWriteMode;         // вариант ответа мока на SDO-запись (класс 0x11), см. RespondData
+  int failWrite[256];       // сколько ещё записей кадров этого класса «провалить» (WriteFile)
+  int failWriteAfter[256];  // сколько записей этого класса пропустить до начала провалов
+  bool partialWrite;        // провал = короткая запись (38), иначе FALSE (39)
+  bool parenDefer;          // после '(' данные шлются не по кадру отмены, а по TestFollowupNow()
 
   void Reset() {
     memset(silent, 0, sizeof(silent));
@@ -213,6 +219,11 @@ struct MockCfg {
     SetPdoData(0x185);
     holdCls = releaseCls = -1;
     heldActive = 0;
+    sdoWriteMode = 0;
+    memset(failWrite, 0, sizeof(failWrite));
+    memset(failWriteAfter, 0, sizeof(failWriteAfter));
+    partialWrite = false;
+    parenDefer = false;
   }
 
   // список COB-ID, для которых GetPDOLastData отдаёт «новые» данные
@@ -262,6 +273,16 @@ void TestQueueEvent(const BYTE *p, int n);  // событие в очередь 
 // TestTickReal — снова настоящие тики.
 void TestTickSet(DWORD now);
 void TestTickReal(void);
+// [verify] фрагментация входящих данных: перед первой порцией idleBefore
+// «пустых» чтений (WritePort вернул 0 байт = ошибка 14 для DLL), затем не
+// более fragBytes байт за чтение, между порциями — gapIdle пустых чтений.
+// Одноразово: после полного опустошения буфера режим снимается.
+void TestFrag(int idleBefore, int fragBytes, int gapIdle);
+// [verify] то же, но режим не снимается: фрагментируется весь последующий поток
+void TestFragPersist(int fragBytes, int gapIdle);
+// [verify] при parenDefer: дослать отложенный ответ-данные на класс cls
+// (безопасно из другого потока — сценарии block-режима).
+void TestFollowupNow(int cls);
 
 // Сценарий: функция без аргументов, использует g_api.
 struct Scenario {

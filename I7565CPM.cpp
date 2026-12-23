@@ -28,10 +28,10 @@
 //*****************************************************************************
 
 #include <stdint.h>  // uint8_t/uint16_t/uint32_t
-#include <new>       // std::nothrow для CtxCreate
 #include <string.h>  // memcpy (CRT)
 #include <stdlib.h>  // malloc/free/wcstombs_s (CRT)
 #include <stdio.h>   // sprintf/fopen (.seg-файлы)
+#include <memory>
 
 // [рефакторинг] windows.h напрямую не включается: транспорт — ComPort,
 // потоки — Thread, время — Sys.hpp, точка входа — platform/win/WinDll.cpp. Все *.hpp —
@@ -75,15 +75,18 @@ static uint32_t EdsThreadProc(void *param);  // ThreadFn: конвенцию в�
 // funcTimeout=1000 — Protocol, таблицы записей — ReqTable, события и
 // очереди — EventHub (все — Protocol.hpp).
 static CPM_CTX *CtxCreate(void) {
-  CPM_CTX *ctx = new (std::nothrow) CPM_CTX();  // конструкторы Queue/ComPort/ReqTable выполняются
+  try {
+    std::unique_ptr<CPM_CTX> ctx = std::make_unique<CPM_CTX>();
+    
+    if (!ctx->proto.req.ok()) {  // calloc таблиц не удался
+      return NULL;
+    }
 
-  if (ctx == NULL)
-    return NULL;
-  if (!ctx->proto.req.ok()) {  // calloc таблиц не удался
-    CtxDestroy(ctx);
+    return ctx.release();
+  }
+  catch(...) {
     return NULL;
   }
-  return ctx;
 }
 
 static void CtxDestroy(CPM_CTX *ctx) {
@@ -634,11 +637,12 @@ static uint16_t ParseSdoWriteAck(uint8_t status, uint32_t rlen, const uint8_t *r
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t Node, uint16_t Index, uint8_t SubIndex, uint32_t TDLen,
                                         uint8_t *TData, uint16_t *RDLen, uint8_t *RData, uint8_t BlockMode) {
-  uint8_t node, status, params[5], rdata[1100] = {0};  // [оригинал] буфер обнулён (там BYTE rdata[20] = {0})
+  uint8_t node, status, params[5];
+  uint8_t rdata[512] = {0};  // [оригинал] буфер обнулён (там BYTE rdata[20] = {0})
   uint32_t rlen;
   uint16_t result, c, n;
   REQ_REC *rec;
-  uint8_t *tx;
+  uint8_t tx[512];
 
   if (!CtxReady(ctx, &node))
     return CPM_MasterNotInit;
@@ -664,16 +668,14 @@ uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t Node, uint16_t Ind
     }
   }
 
-  tx = (uint8_t *)malloc(TDLen + 9);
-  if (!tx)
-    return CPM_MemAllocErr;
   // LEN = TDLen+7: cmd + Node + Index(2) + SubIndex + TDLen(2) + TData
   put_le16(params, 0, Index);
   params[2] = SubIndex;
   put_le16(params, 3, (uint16_t)TDLen);
+
   n = buildFrameData(tx, CMD_SDO_WRITE, Node, 1, params, 5, TData, (uint16_t)TDLen);
   result = ctx->proto.sendMarked(tx, n, CMD_SDO_WRITE, Node, rec, false);
-  free(tx);
+
   if (result != 0)
     return result;
 
@@ -801,15 +803,20 @@ uint16_t CALLBACK I7565CPM_PDORemote_Fast(CPM_CTX *ctx, uint16_t Cobid) {
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_SetPDORemotePolling(CPM_CTX *ctx, uint8_t PDOCnt, uint16_t *Cobid, uint16_t PollingTime,
                                                uint8_t BlockMode) {
-  uint8_t node, params[516];
-  uint16_t i;
+  uint8_t node; 
+  uint8_t params[516];
 
-  if (!CtxReady(ctx, &node))
+  if (!CtxReady(ctx, &node)) {
     return CPM_MasterNotInit;
+  }
+
   params[0] = PDOCnt;
-  for (i = 0; i < PDOCnt; i++)
+  for (uint16_t i = 0; i < PDOCnt; i++) {
     put_le16(params, 1 + i * 2, Cobid[i]);
+  }
+
   put_le16(params, 1 + PDOCnt * 2, PollingTime);
+  
   return ctx->proto.cmdVoid(CMD_SET_PDO_POLLING, 0, 0, params, (uint16_t)(PDOCnt * 2 + 3),
                             ctx->proto.req.pdo(CMD_SET_PDO_POLLING, 0), BlockMode, false);
 }
@@ -821,23 +828,33 @@ uint16_t CALLBACK I7565CPM_SetPDORemotePolling(CPM_CTX *ctx, uint8_t PDOCnt, uin
 //*****************************************************************************
 uint16_t CALLBACK I7565CPM_GetPDOLastData(CPM_CTX *ctx, uint16_t Cobid, uint8_t *IsNew, uint8_t *DLen, uint8_t *RData,
                                           uint8_t BlockMode) {
-  uint8_t node, status, rdata[1100];
+  uint8_t node; 
+  uint8_t status;
+  uint8_t rdata[1100];
   uint32_t rlen;
   uint16_t result;
 
-  if (!CtxReady(ctx, &node))
+  if (!CtxReady(ctx, &node)) {
     return CPM_MasterNotInit;
+  }
+
   result = ctx->proto.cmdData(CMD_GET_PDO_LAST_DATA, Cobid, 2, NULL, 0, ctx->proto.req.sdo(CMD_GET_PDO_LAST_DATA, Cobid),
                               BlockMode, false, rdata, &rlen, &status);
-  if (result == 0 && status != 0)
-    return status;  // [оригинал] статус устройства
+
+  if (result == 0 && status != 0) {
+    return status; // [оригинал] статус устройства
+  }  
+
   if (result == 0 && status == 0) {
-    if (rdata[0] == 0xFF)
-      return CPM_DataEmpty;  // [оригинал] 15
+    if (rdata[0] == 0xFF) {
+      return CPM_DataEmpty; // [оригинал] 15
+    }
+
     *IsNew = rdata[0];
     *DLen = (uint8_t)(rlen - 1);
     memcpy(RData, rdata + 1, rlen - 1);
   }
+
   return result;
 }
 
@@ -864,16 +881,22 @@ uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t PDOCnt, uint16_
   uint16_t i, result, c;
   REQ_REC *rec;
 
-  if (!CtxReady(ctx, &node))
+  if (!CtxReady(ctx, &node)) {
     return CPM_MasterNotInit;
+  }
+
   rec = ctx->proto.req.pdo(CMD_GET_MULTI_PDO, 0);
 
   if (rec->flag == REC_PENDING) {
     result = ctx->proto.waitResponse(CMD_GET_MULTI_PDO, 0, BlockMode, &status, &rlen, buf);
-    if (result == 0 && status != 0)
-      return status;  // [оригинал] статус устройства
-    if (result == 0 && status == 0)
-      UnpackMultiPdo(buf[0], rlen, buf, IsNew, DLen, Data);  // [оригинал] счёт — из ответа
+    if (result == 0 && status != 0) {
+      return status; // [оригинал] статус устройства
+    }  
+    
+    if (result == 0 && status == 0) {
+      UnpackMultiPdo(buf[0], rlen, buf, IsNew, DLen, Data); // [оригинал] счёт — из ответа
+    }  
+    
     return result;
   }
 
@@ -883,9 +906,11 @@ uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t PDOCnt, uint16_
   tx[0] = FRAME_MARK;
   tx[1] = (uint8_t)(2 * (PDOCnt + 1));  // [protocol.md §8 п.2] до clamp
   tx[2] = CMD_GET_MULTI_PDO;
-  if (n > 0x19)
-    n = 0x19;  // максимум 25 PDO
+
+  if (n > 25)
+    n = 25;  // максимум 25 PDO
   tx[3] = n;
+  
   for (i = 0; i < n; i++)
     put_le16(tx, 4 + i * 2, Cobid[i]);
   result = ctx->proto.sendMarked(tx, (uint16_t)(2 * (n + 2)), CMD_GET_MULTI_PDO, 0, rec, false);

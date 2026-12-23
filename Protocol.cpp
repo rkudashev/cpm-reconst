@@ -173,13 +173,18 @@ void Protocol::runRx(void) {
 
   for (;;) {
     // [отступление от оригинала] кооперативная остановка — см. stopRx().
-    if (rx.stopRequested())
+    if (rx.stopRequested()) {
       return;
-
-    if (link.read(&n, rbuf) == 0)  // считали байты из com
+    }
+    
+    if (link.read(&n, rbuf) == 0) {  // считали байты из com
       assembleFrames(rbuf, n);     // собираем фреймы из массива байт
-    else
+      rdFail = 0;
+    }
+    else {
       rxFailed();
+    }
+
     tick();
 
     Sys::MsSleep(1);

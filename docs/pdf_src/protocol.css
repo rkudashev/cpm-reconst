@@ -1,0 +1,103 @@
+/* Документ «Протокол I-7565-CPM» — A4 альбомная, печать Chromium/Edge */
+@page { size: 297mm 210mm; margin: 0; }
+html, body { margin: 0; padding: 0; background: #ffffff; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+:root {
+  --ink:   #1E2A36;
+  --prim:  #1F4E79;
+  --soft:  #EAF1F8;
+  --soft2: #F4F8FB;
+  --line:  #C9D5E1;
+  --muted: #5B6B7B;
+  --acc:   #B3541E;
+  --accSoft:#F7EDE6;
+  --ok:    #2E7D46;
+}
+
+body { font-family: "Segoe UI", "Arial", sans-serif; color: var(--ink); }
+
+.page {
+  position: relative;
+  width: 297mm; height: 210mm;
+  overflow: hidden;
+  page-break-after: always;
+  padding: 11mm 14mm 14mm;
+}
+.page:last-child { page-break-after: auto; }
+
+/* ---------- верхний и нижний колонтитулы ---------- */
+.phead {
+  position: absolute; top: 5.2mm; left: 14mm; right: 14mm;
+  display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 1.5px solid var(--prim);
+  padding-bottom: 2px;
+}
+.phead .l { font-size: 8.5pt; font-weight: 600; letter-spacing: .12em; color: var(--prim); text-transform: uppercase; }
+.phead .r { font-size: 8.5pt; color: var(--muted); letter-spacing: .06em; }
+.pfoot {
+  position: absolute; bottom: 5.2mm; left: 14mm; right: 14mm;
+  display: flex; justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+  font-size: 8pt; color: var(--muted);
+}
+
+/* ---------- типографика ---------- */
+.kick { font-size: 9.5pt; font-weight: 600; letter-spacing: .18em; color: var(--prim); text-transform: uppercase; margin-bottom: 2mm; }
+h2 { font-size: 17.5pt; font-weight: 600; margin: 0 0 2.5mm; line-height: 1.15; }
+h2 .no { color: var(--prim); }
+h3 { font-size: 11.5pt; font-weight: 600; color: var(--prim); margin: 2.6mm 0 1.4mm; }
+p, li { font-size: 9.5pt; line-height: 1.42; margin: 0 0 2mm; }
+.cols2 { column-count: 2; column-gap: 9mm; }
+.cols3 { column-count: 3; column-gap: 8mm; }
+.mono { font-family: Consolas, "Courier New", monospace; }
+b.pr { color: var(--prim); }
+.warn { color: var(--acc); font-weight: 600; }
+.okc  { color: var(--ok);  font-weight: 600; }
+
+/* ---------- таблицы ---------- */
+table.tb { border-collapse: collapse; width: 100%; }
+.tb th {
+  background: var(--prim); color: #fff; font-size: 8.6pt; font-weight: 600;
+  text-align: left; padding: 2.4px 7px; border: 1px solid var(--prim);
+}
+.tb td { font-size: 8.8pt; padding: 2.2px 7px; border: 1px solid var(--line); vertical-align: top; }
+.tb tr:nth-child(even) td { background: var(--soft2); }
+.tb td.c, .tb th.c { text-align: center; }
+.tb td.mono { font-size: 8.4pt; }
+.tb .warn { font-size: 8.8pt; }
+.tb tr.hi td { background: var(--soft); }
+.tb2 td { font-size: 8.2pt; padding: 1.7px 5px; }
+.tb2 th { font-size: 8pt; padding: 2px 5px; }
+
+/* ---------- карточки, заметки ---------- */
+.cards { display: flex; gap: 5mm; }
+.card {
+  flex: 1; border: 1px solid var(--line); border-top: 3px solid var(--prim);
+  background: var(--soft2); padding: 3mm 4mm;
+}
+.card .v { font-size: 15pt; font-weight: 600; color: var(--prim); }
+.card .k { font-size: 8.6pt; color: var(--muted); margin-top: 1px; }
+.callout {
+  border: 1px solid var(--line); border-left: 4px solid var(--acc);
+  background: var(--accSoft); padding: 2.4mm 3.5mm; font-size: 9pt; line-height: 1.4;
+}
+.callout.b { border-left-color: var(--prim); background: var(--soft); }
+.callout .t { font-weight: 600; }
+.fig { margin: 2mm 0 1mm; }
+.figcap { font-size: 8.4pt; color: var(--muted); margin: 1mm 0 0; }
+.two { display: flex; gap: 7mm; } .two > div { flex: 1; min-width: 0; }
+
+/* ---------- SVG диаграммы ---------- */
+svg text { font-family: "Segoe UI", Arial, sans-serif; }
+svg .mv { font-size: 11.5px; fill: var(--ink); }
+svg .mv.mono, svg text.mono { font-family: Consolas, "Courier New", monospace; }
+svg .mlab { font-size: 10.8px; fill: var(--ink); }
+svg .msub { font-size: 10px; fill: var(--muted); }
+svg .halo { paint-order: stroke; stroke: #ffffff; stroke-width: 3.5px; stroke-linejoin: round; }
+svg .st-t  { font-size: 12px; font-weight: 600; fill: var(--ink); }
+svg .st-s  { font-size: 10px; fill: var(--muted); }
+svg .st-lbl{ font-size: 10.6px; fill: var(--ink); }
+svg .st-lbl.acc { fill: var(--acc); }
+svg .frmlab{ font-size: 10.4px; font-weight: 600; fill: var(--prim); }

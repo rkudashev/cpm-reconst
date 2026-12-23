@@ -1,0 +1,498 @@
+<!-- ================= 14. SEQ: INITMASTER ================= -->
+<div class="page" data-sec="8 · Последовательность: InitMaster">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>InitMaster — от открытия порта до готовности</h2>
+  <div id="sq-init"></div>
+  <div class="figcap">Рис. 8.1 — Первый вызов, block-режим. Ошибки: рукопожатие не подтверждено → <b>3</b>;
+  ошибки записи → 39/38; non-block завершается сразу после отправки кодом <b>41</b>.</div>
+</div>
+
+<!-- ================= 15. SEQ: ТИПОВАЯ КОМАНДА ================= -->
+<div class="page" data-sec="8 · Последовательность: типовая команда">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>Типовая ожидающая команда</h2>
+  <div id="sq-typ"></div>
+  <div class="figcap">Рис. 8.2 — Общий шаблон: pre-check висящего запроса, отправка + отмена «на всякий случай», затем
+  block-цикл / non-block возврат / ошибка записи. Доставка со статусом ≠ 0 возвращает этот байт как есть.</div>
+</div>
+
+<!-- ================= 16. SEQ: SDO-ЧТЕНИЕ ================= -->
+<div class="page" data-sec="8 · Последовательность: SDO-чтение">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>SDO-чтение (экспедиционный обмен)</h2>
+  <div id="sq-sdo"></div>
+  <div class="figcap">Рис. 8.3 — Обычный ответ и SDO-abort. Индекс в команде — LE16 (00 0A для 0x0A00), в ответе — big-endian (0A 00).</div>
+</div>
+
+<!-- ================= 17. SEQ: СЕГМЕНТЫ ================= -->
+<div class="page" data-sec="8 · Последовательность: сегментированное чтение">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>Сегментированное SDO-чтение (Total ≥ 0x400)</h2>
+  <div id="sq-seg"></div>
+  <div class="figcap">Рис. 8.4 — Потактовый приём: DLL сама запрашивает каждый следующий сегмент кадром «: 02 22 node».</div>
+</div>
+
+<!-- ================= 18. SEQ: SDO-ЗАПИСЬ ================= -->
+<div class="page" data-sec="8 · Последовательность: SDO-запись">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>SDOWriteData</h2>
+  <div id="sq-wr"></div>
+  <div class="figcap">Рис. 8.5 — Запись с pre-check висящего запроса; SDO-abort в ответе → CPM_Abort (25), *RDLen = 4.</div>
+</div>
+
+<!-- ================= 19. SEQ: RX-ФОН + SHUTDOWN ================= -->
+<div class="page" data-sec="8 · Последовательности: фоновый цикл и выключение">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>Фоновый цикл RX-потока · ShutdownMaster</h2>
+  <div id="sq-rx"></div>
+  <div style="height:4mm"></div>
+  <div id="sq-off"></div>
+</div>
+
+<!-- ================= 20. SEQ: EDS_LOAD ================= -->
+<div class="page" data-sec="8 · Последовательность: EDS_Load">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>EDS_Load — фоновая конфигурация узла</h2>
+  <div id="sq-eds"></div>
+  <div class="figcap">Рис. 8.6 — Неблокирующий путь (block=0): 41 → опрос (40) → итог. При block=1 конфигурация выполняется синхронно,
+  и EDS_Load возвращает готовый итог из g_syncStatus.</div>
+</div>
+
+<!-- ================= 21. SEQ: SLAVE + СОБЫТИЯ ================= -->
+<div class="page" data-sec="8 · Последовательности: slave-ответы и события">
+  <div class="kick">Раздел 8 · диаграммы последовательности</div>
+  <h2>Ответы slave-режима · приём события</h2>
+  <div id="sq-slave"></div>
+  <div style="height:4mm"></div>
+  <div id="sq-evt"></div>
+  <div class="figcap">ResponseMasterPDO — то же: кадр «: (4+Len) 42 cobid LE16, len, data», подтверждение через evt[s][2] (0x42).</div>
+</div>
+
+<!-- ================= 22. ОТМЕНА И ТАЙМАУТЫ ================= -->
+<div class="page" data-sec="9 · Отмена запросов и таймауты">
+  <div class="kick">Раздел 9</div>
+  <h2>Отмена запросов, цикл ожидания, тайминги</h2>
+
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Кадры отмены (CancelRequest)</h3>
+      <div id="fr-cancel"></div>
+      <table class="tb" style="margin-top:2.5mm">
+        <tr><th style="width:52%">Класс</th><th>Кадр / возврат</th></tr>
+        <tr><td class="mono">1..0x2A · 0x40..0x48</td><td class="mono">3A 03 60 C id — 5 Б</td></tr>
+        <tr><td class="mono">0x30..0x39</td><td class="mono">3A 04 60 C id16 — 6 Б</td></tr>
+        <tr><td class="warn">0x2B..0x2F · 0x3A · 0x3B..0x3F · 0x49</td><td class="warn">кадра нет → <b>CPM_UnknowCmd (13)</b></td></tr>
+      </table>
+      <div class="callout" style="margin-top:2.5mm"><span class="t">Чужая таблица:</span> при ошибке записи или
+      отсутствии кадра отмены запись всё равно сбрасывается по формуле <span class="mono">g_pdo[s][C][id]</span> —
+      независимо от реального класса (для 0x30+ это чужая таблица). Отмена шлётся сразу после каждой команды
+      и при каждом ответе «(».</div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Цикл ожидания (block-режим)</h3>
+<pre class="mono" style="font-size:8.6pt;line-height:1.35;background:var(--soft2);border:1px solid var(--line);padding:2.5mm 3mm;margin:0 0 2.5mm">
+for (;;) {
+    r = CheckResponse(port, cmd, id, &amp;st, &amp;len, buf);
+    if (r == 0 &amp;&amp; st != <b>'('</b>) return r ? r : st;
+    if (r == 41)  { c = CancelRequest(); if (c) return c; }
+    else if (r != 40) return r;          // 35 и др.
+    if (!block) return 40;               // non-block
+    Sleep(1);
+}</pre>
+      <h3>Тайминги</h3>
+      <table class="tb">
+        <tr><th style="width:44%">Место</th><th>Значение</th></tr>
+        <tr><td>окно ожидания ответа</td><td class="mono">g_funcTimeout[slot], по умолчанию 1000 мс</td></tr>
+        <tr><td>цикл block-ожидания</td><td class="mono">Sleep(1)</td></tr>
+        <tr><td>рукопожатие InitMaster</td><td>Sleep(10), затем ≤ 10 попыток × Sleep(5)</td></tr>
+        <tr><td>Fast-записи (PDOWrite_Fast…)</td><td class="mono">Sleep(1) после записи, без ожидания</td></tr>
+        <tr><td>keep-alive / ISR</td><td>каждая 5-я итерация RX-потока</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 23. СОСТОЯНИЕ + КВИРИКИ ================= -->
+<div class="page" data-sec="10 · Глобальное состояние и особенности оригинала">
+  <div class="kick">Раздел 10</div>
+  <h2>Глобальное состояние · особенности оригинала</h2>
+
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Карта памяти DLL (оригинал)</h3>
+      <table class="tb">
+        <tr><th style="width:26%">Адрес</th><th style="width:22%">Размер</th><th>Содержимое</th></tr>
+        <tr><td class="mono">0x180434570</td><td>8×42×128×24 Б</td><td>записи ожидания g_pdo</td></tr>
+        <tr><td class="mono">0x180014DB0</td><td>8×11×2047×24 Б</td><td>записи ожидания g_sdo</td></tr>
+        <tr><td class="mono">0x180014C90</td><td>32×12 Б</td><td>события 0x40..0x42 (+8 заполнителей)</td></tr>
+        <tr><td class="mono">0x180014AD0</td><td>7×8×8 Б</td><td>ISR: RemPDO, RxPDO, WrSDO, RdSDO, NMTErr, EMCY, BootUp</td></tr>
+        <tr><td class="mono">0x180012AD0</td><td>256×32 Б</td><td>таблица портов PORT</td></tr>
+        <tr><td class="mono">0x1800121B0</td><td>8×0x106 Б</td><td>EDS: path[0x100] (без NUL), slot, node, delay, timeout</td></tr>
+        <tr><td class="mono">0x180530570</td><td>2 Б (WORD)</td><td>счётчик открытых портов</td></tr>
+        <tr><td class="mono">0x180530578</td><td>8 Б</td><td class="mono">g_nodeId[8] — 0xFF = свободен</td></tr>
+        <tr><td class="mono">0x180530580</td><td>32 Б</td><td class="mono">g_funcTimeout[8] — по умолчанию 1000</td></tr>
+        <tr><td class="mono">0x1805332B0</td><td>8×2 Б</td><td class="mono">g_syncStatus (EDS)</td></tr>
+      </table>
+      <p style="font-size:8.8pt;color:var(--muted);margin-top:1.5mm">CRITICAL_SECTION создаётся, но не используется.</p>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Особенности и баги оригинала (сохранены)</h3>
+      <table class="tb">
+        <tr><th class="c" style="width:7%">№</th><th>Суть</th></tr>
+        <tr><td class="c">1</td><td>отмена без кадра (0x3A, 0x49, …) → 13; сброс по чужой формуле g_pdo</td></tr>
+        <tr><td class="c">2</td><td>GetMultiPDOData: LEN из исходного PDOCnt, копируется min(PDOCnt,25)</td></tr>
+        <tr><td class="c">3</td><td>ShutdownMaster сбрасывает очереди всех портов (кроме BootUp)</td></tr>
+        <tr><td class="c">4</td><td>GetCANStatus: посылает без pre-check, TX id=0, запись по node</td></tr>
+        <tr><td class="c">5</td><td>AddNode pre-check: доставка → байт статуса; «(» → отмена → 40</td></tr>
+        <tr><td class="c">6</td><td>ScanNode/GetCyclicSYNCInfo игнорируют результат записи</td></tr>
+        <tr><td class="c">7</td><td>EDS-путь копируется без NUL — «хвост» прежнего имени; липкий статус</td></tr>
+        <tr><td class="c">8</td><td>класс 0x2A пишет в строку 42 — чужой слот s+1, строка 0</td></tr>
+        <tr><td class="c">9</td><td>GetVersion → 0xCC = 2.04</td></tr>
+        <tr><td class="c">10</td><td>.seg-имя приёма ≠ имени чтения (полубайты индекса) → всегда 15</td></tr>
+        <tr><td class="c">11</td><td>EMCY-геттер: [узел][8 Б]; WriteSDO-геттер: индекс с d[1]</td></tr>
+        <tr><td class="c">12</td><td>ResponseMasterSDO: Len ∉ 1..4 → 36; ack через evt 0x41/0x42</td></tr>
+        <tr><td class="c">13</td><td>TX 0x05/0x06/0x07 и 0x32 — без байта узла; ответ при node≠0 не сопоставится</td></tr>
+        <tr><td class="c">14</td><td>non-block → 41; SDO abort → 25; висящий запрос → 40 после отмены</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================== ДАННЫЕ ДИАГРАММ ================== */
+const A3 = [
+  {k:'app', t:'ПРИЛОЖЕНИЕ',  sub:'вызовы API'},
+  {k:'dll', t:'DLL · I7565CPM', sub:'RX-поток · записи'},
+  {k:'dev', t:'УСТРОЙСТВО I-7565-CPM', sub:'прошивка-шлюз'}
+];
+
+/* ---- рис 1.1 архитектура ---- */
+ST(document.getElementById('fig-arch'), {
+  w:1010, h:250,
+  nodes:[
+    {id:'app', x:20,  y:60, w:180, h:64, title:'ПРИЛОЖЕНИЕ', sub:'CPMUtility и др.'},
+    {id:'dll', x:270, y:60, w:220, h:64, title:'I7565CPM.dll', sub:'RX-поток · записи · очереди'},
+    {id:'com', x:550, y:60, w:170, h:64, title:'COM-порт', sub:'921600 8N1'},
+    {id:'dev', x:790, y:60, w:200, h:64, title:'I-7565-CPM', sub:'прошивка-шлюз'},
+    {id:'can', x:790, y:186, w:200, h:56, title:'CAN-шина', sub:'узлы CANopen'}
+  ],
+  edges:[
+    {from:'app', fp:'e', to:'dll', tp:'w', label:'вызовы API', lp:[235,78]},
+    {from:'dll', fp:'w', to:'app', tp:'s', dash:true, color:C.muted, pts:[[250,92],[250,152],[110,152],[110,124]], label:'коды возврата · буферы данных', lp:[182,164]},
+    {from:'dll', fp:'e', to:'com', tp:'w', label:'WriteFile / ReadFile ≤ 512 Б', lp:[510,80]},
+    {from:'com', fp:'e', to:'dev', tp:'w', label:'кадры «:» LEN', lp:[755,80]},
+    {from:'dev', fp:'s', to:'can', tp:'n', label:'CAN', lp:[903,146]}
+  ]
+});
+
+/* ---- рис: порядок ISR ---- */
+(function(){
+  const names = ['BootUp','EMCY','NMTErr','ReadSDO','WriteSDO','RemotePDO','RxPDO'];
+  const nodes = [], edges = [];
+  names.forEach((t, i) => {
+    nodes.push({id:'i'+i, x:8 + i*146, y:2, w:122, h:36, title:t});
+    if (i) edges.push({from:'i'+(i-1), fp:'e', to:'i'+i, tp:'w'});
+  });
+  nodes[0].fill = '#E8F3EC'; nodes[0].stroke = C.ok;
+  ST(document.getElementById('fig-isr-order'), {w:1010, h:42, nodes:nodes, edges:edges});
+})();
+
+/* ---- байтовые раскладки ---- */
+CELLS(document.getElementById('fr-cmd'), {w:1010, rh:40, rg:8, rows:[
+  {cells:[
+    {w:80, top:"':'",  label:'0x3A, маркер'},
+    {w:90, top:'LEN',  label:'длина payload'},
+    {w:120,top:'CLASS',label:'класс (0x02..0x49)'},
+    {w:170,top:'ID',   label:'node / LE16 COB-ID / —'},
+    {w:470,top:'PARAMS …', label:'параметры команды (см. таблицы раздела 3)'}
+  ]},
+  {cells:[
+    {w:80, top:'3A',  label:'маркер'},
+    {w:90, top:'05',  label:'LEN = 5'},
+    {w:120,top:'10',  label:'SDOReadData'},
+    {w:170,top:'05',  label:'node = 5'},
+    {w:80, top:'00',  label:'idx lo'},
+    {w:80, top:'0A',  label:'idx hi'},
+    {w:70, top:'01',  label:'sub'},
+    {w:220,top:'…',   label:'', fill:'dim'}
+  ]}
+]});
+
+CELLS(document.getElementById('fr-status'), {w:1010, rh:40, rg:8, rows:[
+  {cells:[
+    {w:170,top:'C|0x80',label:'класс + бит статуса'},
+    {w:120,top:'id',   label:'id (не проверяется)'},
+    {w:80, top:'x',    label:'любое'},
+    {w:150,top:'STATUS',label:'байт статуса', fill:'acc'},
+    {w:380,top:'LEN = 4', label:'классы 1..0x2A и 0x40+ (статус в p[3])', fill:'dim'}
+  ]},
+  {cells:[
+    {w:170,top:'C|0x80',label:'класс + бит статуса'},
+    {w:100,top:'id lo', label:''},
+    {w:100,top:'id hi', label:'LE16 COB-ID'},
+    {w:80, top:'x',     label:''},
+    {w:150,top:'STATUS',label:'статус в p[4]!', fill:'acc'},
+    {w:320,top:'LEN = 5', label:'классы 0x30..0x3A', fill:'dim'}
+  ]}
+]});
+
+CELLS(document.getElementById('fr-data'), {w:1010, rh:32, rg:8, rows:[
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'01',label:'LEN'},{w:70,top:'40',label:'',fill:'ok'}
+  ], note:'keep-alive — шлёт RX-поток каждые ≈5 мс, ответ не ожидается'},
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'01',label:'LEN'},{w:70,top:'03',label:'',fill:'acc'}
+  ], note:'выключение (ShutdownMaster) — после него слот освобождается'},
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'03',label:'LEN'},{w:70,top:'60',label:''},{w:70,top:'02',label:'класс'},{w:70,top:'05',label:'id'}
+  ], note:'отмена запроса, узловые классы (5 байт)'},
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'04',label:'LEN'},{w:70,top:'60',label:''},{w:70,top:'30',label:'класс'},{w:70,top:'30',label:'id lo'},{w:70,top:'00',label:'id hi'}
+  ], note:'отмена запроса, COB-ID-классы (6 байт)'},
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'02',label:'LEN'},{w:70,top:'22',label:''},{w:70,top:'05',label:'node'}
+  ], note:'«прислать следующий сегмент» — 4-й байт: node, не класс'}
+]});
+
+CELLS(document.getElementById('fr-hand'), {w:440, left:0, rh:38, rg:8, rows:[
+  {cells:[
+    {w:56,top:'$',label:''},{w:56,top:'0',label:''},{w:56,top:'0',label:''},{w:56,top:'M',label:''},{w:56,top:'00',label:'NUL'}
+  ], note:'PC → устройство'},
+  {cells:[
+    {w:44,top:'!',label:''},{w:44,top:'0',label:''},{w:44,top:'0',label:''},{w:44,top:'7',label:''},
+    {w:44,top:'5',label:''},{w:44,top:'6',label:''},{w:44,top:'5',label:''},
+    {w:44,top:'C',label:''},{w:44,top:'P',label:''},{w:44,top:'M',label:''}
+  ], note:'устройство → PC (проверяются первые 10 символов)'}
+]});
+
+CELLS(document.getElementById('fr-st2'), {w:440, left:0, rows:[
+  {cells:[
+    {w:95,top:'82',label:'C|0x80'},{w:70,top:'05',label:'id'},{w:60,top:'xx',label:'x'},{w:100,top:'28',label:'STATUS «(»',fill:'acc'}
+  ], note:'InitMaster «(»'},
+  {cells:[
+    {w:95,top:'8A',label:'C|0x80'},{w:70,top:'30',label:'id lo'},{w:70,top:'00',label:'id hi'},{w:60,top:'xx',label:'x'},{w:100,top:'00',label:'готово',fill:'ok'}
+  ], note:'SetSYNC_List (LEN=5)'}
+]});
+
+CELLS(document.getElementById('fr-sdo'), {w:1010, rows:[
+  {cells:[
+    {w:70,top:'10',label:'класс'},
+    {w:70,top:'05',label:'node'},
+    {w:90, top:'FLAG',label:'0x80 = abort'},
+    {w:90, top:'IdxHi',label:'big-endian!'},
+    {w:90, top:'IdxLo',label:''},
+    {w:70,top:'Sub',label:''},
+    {w:440,top:'DATA …',label:'данные объекта'}
+  ], note:'LEN = 6 + длина данных; маркер (p[3]) не «A» и не 0 — обычный ответ'},
+  {cells:[
+    {w:70,top:'90',label:''},{w:70,top:'05',label:''},{w:70,top:'00',label:''},{w:70,top:'0A',label:''},{w:70,top:'00',label:''},{w:70,top:'01',label:''},
+    {w:180,top:'12 34 56 78',label:'4 байта'}
+  ], note:'пример: *RDLen = len-4 = 4, RData ← данные, возврат 0'},
+  {cells:[
+    {w:70,top:'90',label:''},{w:70,top:'05',label:''},{w:100,top:'80',label:'abort',fill:'acc'},{w:70,top:'0A',label:''},{w:70,top:'00',label:''},{w:70,top:'01',label:''},
+    {w:180,top:'LE32 код',label:'abort-код',fill:'acc'}
+  ], note:'abort: *RDLen = 4, RData ← код, возврат CPM_Abort (25)'}
+]});
+
+CELLS(document.getElementById('fr-seg'), {w:1010, left:20, rows:[
+  {cells:[
+    {w:70,top:'10',label:'класс'},{w:70,top:'05',label:'node'},
+    {w:90, top:'«A» / 0',label:'маркер сегмента',fill:'acc'},
+    {w:90, top:'IdxHi',label:''},{w:90, top:'IdxLo',label:''},{w:70,top:'Sub',label:''},
+    {w:130,top:'LE32 Total',label:'полный размер'},
+    {w:260,top:'DATA ≤ LEN-9',label:''}
+  ]},
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'02',label:'LEN'},{w:70,top:'22',label:''},{w:70,top:'05',label:'node'}
+  ], note:'DLL → устройство: запрос следующего сегмента (после каждого принятого куска)'}
+]});
+
+CELLS(document.getElementById('fr-evt'), {w:1010, rows:[
+  {cells:[
+    {w:70,top:'40',label:'класс'},
+    {w:80, top:'id',label:'не проверяется'},
+    {w:70,top:'x',label:''},
+    {w:120,top:'MASK',label:'маска событий',fill:'acc'},
+    {w:580,top:'ПОЛЯ ПО МАСКЕ',label:'в порядке битов: 0x40 → 0x01 (см. таблицу ниже)'}
+  ]},
+  {cells:[
+    {w:60,top:'3A',label:''},{w:60,top:'05',label:'LEN'},{w:60,top:'40',label:''},{w:60,top:'00',label:''},{w:60,top:'00',label:''},{w:60,top:'40',label:'маска'},{w:70,top:'05',label:'node'}
+  ], note:'пример: BootUp узла 5 — только бит 0x40'}
+]});
+
+CELLS(document.getElementById('fr-reqrec'), {w:1010, rows:[
+  {cells:[
+    {w:130,top:'REQ_REC',label:'24 байта',fill:'dim'},
+    {w:120,top:'flag u32',label:'+0x00 — 1 = ждём'},
+    {w:120,top:'t0 u32',label:'+0x04 — GetTickCount'},
+    {w:120,top:'len u32',label:'+0x08 — принято'},
+    {w:120,top:'status u8',label:'+0x0C',fill:'acc'},
+    {w:110,top:'pad [3]',label:'+0x0D'},
+    {w:180,top:'buf ptr',label:'+0x10 — malloc < 0x400'}
+  ]},
+  {cells:[
+    {w:130,top:'',label:'',fill:'dim'},
+    {w:200,top:'g_pdo:  [8][42][128]',label:'0x180434570'},
+    {w:200,top:'g_sdo:  [8][11][2047]',label:'0x180014DB0'},
+    {w:330,top:'сброс: flag=0 · status=0xFF · len=0',label:'buf = NULL'}
+  ]}
+]});
+
+CELLS(document.getElementById('fr-evtrec'), {w:440, left:0, rows:[
+  {cells:[
+    {w:90,top:'flag u32',label:'+0x00'},{w:90,top:'t0 u32',label:'+0x04'},
+    {w:85,top:'status u8',label:'+0x08',fill:'acc'},{w:85,top:'data u8',label:'+0x09'},{w:70,top:'pad',label:'+0x0A'}
+  ], note:'evt[s][0..2]: 0x40 маска · 0x41/0x42 ack'}
+]});
+
+CELLS(document.getElementById('fr-cancel'), {w:470, left:0, rows:[
+  {cells:[
+    {w:56,top:'3A',label:''},{w:56,top:'03',label:'LEN'},{w:56,top:'60',label:''},{w:56,top:'C',label:'класс'},{w:56,top:'id',label:''}
+  ], note:'узловые и события (5 Б)'},
+  {cells:[
+    {w:56,top:'3A',label:''},{w:56,top:'04',label:'LEN'},{w:56,top:'60',label:''},{w:56,top:'C',label:'класс'},{w:56,top:'lo',label:''},{w:56,top:'hi',label:''}
+  ], note:'COB-ID-каналы (6 Б)'}
+]});
+
+/* ---- рис 7.1 запись запроса ---- */
+ST(document.getElementById('st-rec'), {
+  w:1010, h:400,
+  nodes:[
+    {id:'to',  kind:'note', x:80, y:52, w:270, h:70, title:'Таймаут (в любом «живом» состоянии)', sub:'CheckResponse при истёкшем окне:\nсброс записи → CPM_Timeout (35)'},
+    {id:'free', x:90,  y:262, w:200, h:64, title:'СВОБОДНА', sub:'flag=0 · status=0xFF · buf=NULL'},
+    {id:'inf',  x:430, y:56,  w:190, h:64, title:'В ПОЛЁТЕ', sub:'flag=1 · t0 = GetTickCount()'},
+    {id:'prc',  x:740, y:56,  w:200, h:64, title:'ОБРАБОТКА «(»', sub:'status=0x28 → 41 вызывающему'},
+    {id:'rdy',  x:740, y:258, w:200, h:64, title:'ГОТОВА', sub:'status ∉ {FF,28} · данные в buf', fill:'#E8F3EC', stroke:C.ok}
+  ],
+  edges:[
+    {from:'free', fp:'e', to:'inf', tp:'w', pts:[[290,294],[390,294],[390,88],[430,88]], label:'MarkPending (отправка команды)', lp:[382,240], anch:'end'},
+    {from:'inf',  fp:'s', to:'rdy', tp:'w', fo:-45, pts:[[480,120],[480,190],[640,190],[640,290],[740,290]], label:'кадр данных → buf=malloc, status=0', lp:[492,176], anch:'start'},
+    {from:'inf',  fp:'e', to:'prc', tp:'w', label:'статус-кадр «(»'},
+    {from:'prc',  fp:'s', to:'rdy', tp:'n', label:'финальный статус ≠ «(»', lp:[832,170], anch:'end'},
+    {from:'rdy',  fp:'s', to:'free', tp:'s', pts:[[840,322],[840,346],[190,346],[190,326]], label:'CheckResponse забрал: *pStatus,*pLen, копия buf, free, сброс → 0', lp:[515,362]},
+    {from:'inf',  fp:'s', to:'free', tp:'n', fo:45, toff:45, pts:[[570,120],[570,248],[235,248]], label:'CancelRequest → сброс', lp:[576,208], anch:'start'}
+  ]
+});
+
+/* ---- рис 7.2 CheckResponse ---- */
+ST(document.getElementById('st-check'), {
+  w:1010, h:312,
+  nodes:[
+    {id:'go',  kind:'start', x:64, y:92, title:'вызов'},
+    {id:'cls', kind:'choice', x:185, y:92, r:30, title:'класс'},
+    {id:'tbl', x:315, y:56, w:240, h:76, title:'запись таблицы', sub:'1..0x2A → g_pdo[s][cmd][id]\n0x30..0x3A → g_sdo[s][cmd-0x30][id]\n≥0x40 → evt[s*3+(cmd-0x40)]'},
+    {id:'st1', kind:'choice', x:645, y:92, r:28, title:'status?'},
+    {id:'ow', x:850, y:24,  w:140, h:46, title:'CPM_Wait (40)', sub:'окно активно'},
+    {id:'op', x:850, y:96,  w:140, h:50, title:'CPM_Processing (41)', sub:'status ← 0xFF', fill:C.accSoft, stroke:C.acc},
+    {id:'od', x:850, y:172, w:140, h:56, title:'CPM_NoError (0)', sub:'копия buf · free · сброс', fill:'#E8F3EC', stroke:C.ok},
+    {id:'ot', x:640, y:250, w:170, h:50, title:'CPM_Timeout (35)', sub:'сброс записи', fill:C.accSoft, stroke:C.acc}
+  ],
+  edges:[
+    {from:'go',  fp:'e', to:'cls', tp:'w'},
+    {from:'cls', fp:'e', to:'tbl', tp:'w', label:'какой таблицы'},
+    {from:'tbl', fp:'e', to:'st1', tp:'w', label:'status', lp:[592,84]},
+    {from:'st1', fp:'n', to:'ow',  tp:'w', pts:[[645,64],[645,47],[850,47]], label:'0xFF'},
+    {from:'st1', fp:'e', to:'op',  tp:'w', label:'0x28 «(»'},
+    {from:'st1', fp:'s', to:'od',  tp:'w', toff:-14, pts:[[645,120],[645,186],[850,186]], label:'иной'},
+    {from:'cls', fp:'s', to:'ot',  tp:'w', pts:[[185,122],[185,275],[640,275]], label:'иное (0x2B..0x2F, 0x3B+, 0x49…)', lp:[330,263]},
+    {from:'ow',  fp:'e', to:'ot',  tp:'e', dash:true, color:C.acc, pts:[[990,47],[1000,47],[1000,275],[810,275]], label:'истёк', lp:[996,150], anch:'end'}
+  ]
+});
+
+/* ---- рис 7.3 RX-поток ---- */
+ST(document.getElementById('st-rx'), {
+  w:1010, h:308,
+  nodes:[
+    {id:'s0', x:90,  y:70,  w:170, h:52, title:'СКАН (state 0)'},
+    {id:'s1', x:400, y:70,  w:200, h:52, title:'есть «:» (state 1)'},
+    {id:'s2', x:400, y:180, w:200, h:54, title:'частичный кадр (state 2)', sub:'накопитель acc[512]'},
+    {id:'of', x:760, y:100, w:200, h:64, title:'OnFrame', sub:'диспетчер кадра', fill:'#E8F3EC', stroke:C.ok},
+    {id:'rs', kind:'note', x:740, y:8, w:250, h:64, title:'Сброс сборщика', sub:'10 неудачных чтений подряд:\nstate ← 0, накопитель очищен'}
+  ],
+  edges:[
+    {from:'s0', fp:'e', to:'s1', tp:'w', label:'«:» + LEN в буфере', lp:[330,88]},
+    {from:'s0', fp:'n', to:'s1', tp:'n', pts:[[175,70],[175,26],[500,26],[500,70]], label:'«:» — последний байт куска', lp:[338,16]},
+    {from:'s0', fp:'s', to:'of', tp:'s', toff:20, pts:[[175,122],[175,270],[880,270]], label:'LEN+2 байта на месте → кадр целиком', lp:[665,262]},
+    {from:'s1', fp:'e', to:'of', tp:'w', fo:6, toff:-18, pts:[[600,102],[680,102],[680,114],[760,114]], label:'LEN пришёл следующим куском', lp:[612,84], anch:'start'},
+    {from:'s1', fp:'s', to:'s2', tp:'n', label:'LEN в следующем куске', lp:[506,152], anch:'start'},
+    {from:'s2', fp:'e', to:'of', tp:'w', fo:18, toff:18, pts:[[600,225],[700,225],[700,150],[760,150]], label:'нужное дошло → склеить, разобрать', lp:[650,246]},
+    {from:'s2', fp:'s', to:'s2', tp:'s', fo:-40, toff:-40, pts:[[460,234],[460,258],[400,258],[400,244],[460,244]], label:'меньше нужного → копим', lp:[394,252], anch:'end'},
+    {from:'of', fp:'s', to:'s0', tp:'s', fo:65, toff:-20, color:C.muted, dash:true, pts:[[925,164],[925,288],[155,288]], label:'далее по потоку (i += LEN+2)', lp:[620,301]}
+  ]
+});
+
+/* ---- рис 7.4 слоты ---- */
+ST(document.getElementById('st-slot'), {
+  w:490, h:330,
+  nodes:[
+    {id:'nt', kind:'note', x:20, y:24, w:190, h:72, title:'ошибки', sub:'порт 0 → 3 · уже 8 → 4\nCreateFile/SetCommState → 2'},
+    {id:'cl', x:30,  y:130, w:130, h:56, title:'ЗАКРЫТ', sub:'slot = 8'},
+    {id:'op', x:250, y:40,  w:190, h:56, title:'ОТКРЫТ', sub:'slot=k · 921600'},
+    {id:'in', x:250, y:200, w:190, h:62, title:'ИНИЦИАЛИЗИРОВАН', sub:'g_nodeId = Node', fill:'#E8F3EC', stroke:C.ok}
+  ],
+  edges:[
+    {from:'cl', fp:'e', to:'op', tp:'w', pts:[[160,158],[205,158],[205,68],[250,68]], label:'OpenCom ok', lp:[211,120], anch:'start'},
+    {from:'op', fp:'s', to:'in', tp:'n', label:'InitMaster:\nhandshake + init', lp:[351,140], anch:'start'},
+    {from:'in', fp:'s', to:'cl', tp:'s', pts:[[345,262],[345,306],[95,306],[95,186]], label:'ShutdownMaster', lp:[220,320]},
+    {from:'op', fp:'n', to:'cl', tp:'w', dash:true, color:C.acc, pts:[[345,40],[345,14],[14,14],[14,158]]}
+  ]
+});
+
+/* ---- рис 7.4б InitMaster ---- */
+ST(document.getElementById('st-init'), {
+  w:495, h:408,
+  nodes:[
+    {id:'s',  kind:'start', x:64, y:22},
+    {id:'c1', kind:'choice', x:64, y:84, r:28, title:'инициал.?'},
+    {id:'o',  x:240, y:56,  w:150, h:44, title:'OpenCom 921600'},
+    {id:'k',  x:240, y:114, w:150, h:44, title:'KillRxThread', sub:'если поток был'},
+    {id:'h',  x:240, y:172, w:150, h:44, title:'рукопожатие', sub:'$00M, ≤10 попыток'},
+    {id:'m',  x:240, y:230, w:150, h:46, title:'mark + init', sub:'+ StartRxThread, cancel'},
+    {id:'c2', kind:'choice', x:64, y:296, r:26, title:'BlockMode?'},
+    {id:'r0', x:240, y:282, w:150, h:50, title:'цикл CheckResponse', sub:'0 → g_nodeId=Node → 0'},
+    {id:'r41',x:240, y:352, w:150, h:42, title:'CPM_Processing (41)', fill:'#E8F3EC', stroke:C.ok},
+    {id:'n0', kind:'note', x:392, y:2,  w:100, h:38, title:'да → 0'},
+    {id:'n1', kind:'note', x:388, y:52,  w:104, h:44, title:'→ 3/4/2', sub:''},
+    {id:'n2', kind:'note', x:388, y:168, w:104, h:44, title:'→ 3', sub:'не ответило ×10'},
+    {id:'n3', kind:'note', x:388, y:226, w:104, h:44, title:'→ код', sub:'запись/отмена'}
+  ],
+  edges:[
+    {from:'s',  fp:'s', to:'c1', tp:'n'},
+    {from:'c1', fp:'e', to:'o',  tp:'w', pts:[[92,84],[160,84],[160,78],[240,78]], label:'нет'},
+    {from:'c1', fp:'n', to:'n0', tp:'w', dash:true, color:C.ok, pts:[[64,56],[64,20],[392,20]], label:'уже инициализирован', lp:[228,10]},
+    {from:'o',  fp:'s', to:'k',  tp:'n'},
+    {from:'k',  fp:'s', to:'h',  tp:'n'},
+    {from:'h',  fp:'s', to:'m',  tp:'n'},
+    {from:'o',  fp:'e', to:'n1', tp:'w', dash:true, color:C.acc},
+    {from:'h',  fp:'e', to:'n2', tp:'w', dash:true, color:C.acc},
+    {from:'m',  fp:'e', to:'n3', tp:'w', dash:true, color:C.acc},
+    {from:'m',  fp:'s', to:'c2', tp:'n', pts:[[315,276],[315,296],[30,296]], label:'отправлено', lp:[190,308]},
+    {from:'c2', fp:'e', to:'r0', tp:'w', toff:-12, pts:[[90,296],[90,288],[240,288]], label:'да', lp:[150,280]},
+    {from:'c2', fp:'s', to:'r41', tp:'w', pts:[[64,322],[64,373],[240,373]], label:'нет'}
+  ]
+});
+
+/* ---- рис 7.5 EDS ---- */
+ST(document.getElementById('st-eds'), {
+  w:1010, h:378,
+  nodes:[
+    {id:'idle', x:80,  y:120, w:180, h:60, title:'ГОТОВ', sub:'g_syncStatus = 0'},
+    {id:'run',  x:420, y:120, w:210, h:60, title:'ВЫПОЛНЯЕТСЯ «(»', sub:'поток / синхронно', fill:C.accSoft, stroke:C.acc},
+    {id:'fin',  x:780, y:24,  w:190, h:54, title:'ИТОГ 0', sub:'конфигурация готова', fill:'#E8F3EC', stroke:C.ok},
+    {id:'e32',  x:780, y:104, w:190, h:48, title:'0x32 → 50', sub:'файл не прочитан', fill:C.accSoft, stroke:C.acc},
+    {id:'e33',  x:780, y:178, w:190, h:58, title:'0x33 → 51', sub:'нет [1000] / не разобрано\n$NODEID в [1005]/[1014]', fill:C.accSoft, stroke:C.acc},
+    {id:'ec',   x:780, y:262, w:190, h:50, title:'код функции', sub:'AddNode / SetSYNC_List / …', fill:C.accSoft, stroke:C.acc},
+    {id:'stk',  kind:'note', x:80, y:236, w:250, h:78, title:'«Липкий» итог', sub:'значение читается до KillSyncThread\nи возвращается повторными EDS_Load,\nпока не начата новая конфигурация'}
+  ],
+  edges:[
+    {from:'idle', fp:'e', to:'run', tp:'w', label:'EDS_Load запустил\nконфигурацию', lp:[340,133]},
+    {from:'run',  fp:'e', to:'fin', tp:'w', fo:-12, pts:[[630,138],[720,138],[720,51],[780,51]], label:'успех', lp:[692,96]},
+    {from:'run',  fp:'e', to:'e32', tp:'w', pts:[[630,150],[690,150],[690,128],[780,128]], label:'файл пуст', lp:[656,120], anch:'start'},
+    {from:'run',  fp:'e', to:'e33', tp:'w', fo:12, pts:[[630,162],[720,162],[720,207],[780,207]], label:'нет [1000] /\nнеразбор $NODEID', lp:[655,222], anch:'start'},
+    {from:'run',  fp:'s', to:'ec',  tp:'w', pts:[[525,180],[525,287],[780,287]], label:'ошибка API-шага', lp:[600,275]},
+    {from:'ec',   fp:'s', to:'idle', tp:'w', dash:true, color:C.muted, pts:[[875,312],[875,356],[40,356],[40,150],[80,150]], label:'KillSyncThread (следующий вызов EDS_Load / новый запуск)', lp:[470,348]}
+  ]
+});
+</script>
+</body>
+</html>

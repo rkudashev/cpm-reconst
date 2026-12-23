@@ -1807,6 +1807,336 @@ static void sc_ctx2() {
 }
 
 //---------------------------------------------------------------------------//
+// [verify] Целевые сценарии I7565CPM_SDOWriteData — проверка точности
+// реконструкции. Случаи, способные уронить процесс (перелив буфера в одной
+// из DLL), вынесены в отдельные сценарии: один сценарий = один процесс.
+//---------------------------------------------------------------------------//
+
+static BYTE g_wt[70000];  // TData: хватает на TDLen = 65536+4
+
+static void WtInit(void) {
+  DWORD i;
+  for (i = 0; i < sizeof(g_wt); i++)
+    g_wt[i] = (BYTE)(i * 7 + 3);
+}
+
+// Один вызов SDOWriteData(node 5) с логом результата. RData — 128 КБ, всё
+// заполнено 0xEE: memcpy длиной (uint16)(rlen-4) у оригинала (до 65535 байт
+// при rlen < 4) остаётся в границах буфера, а байты на смещениях 60000/66000
+// показывают, докуда дошло копирование.
+static WORD WCall(const char *tag, WORD idx, BYTE sub, DWORD len, BYTE block) {
+  static BYTE rdata[0x20000];
+  WORD rlen16 = 0xAAAA;
+  WORD r;
+  memset(rdata, 0xEE, sizeof(rdata));
+  r = g_api.SDOWriteData(PORT, 5, idx, sub, len, g_wt, &rlen16, rdata, block);
+  ApiLog("SDOWriteData(%s) -> %d RDLen=%u RData16=[%s] RData[60000]=%02X RData[66000]=%02X", tag, r, rlen16,
+         HexStr(rdata, 16), rdata[60000], rdata[66000]);
+  return r;
+}
+
+// То же с глубоко занятым стеком (≈330 КБ кадров выше вызова): чтение до
+// 64 КБ вверх по стеку остаётся на закоммиченных страницах потока.
+static volatile BYTE g_wSink;  // сток: чтение pad после рекурсивного вызова не даёт GCC свернуть её в цикл
+
+static WORD WDeepR(int depth, const char *tag, WORD idx, BYTE sub) {
+  volatile BYTE pad[4096];
+  WORD r;
+  pad[0] = (BYTE)depth;
+  if (depth > 0)
+    r = WDeepR(depth - 1, tag, idx, sub);
+  else
+    r = WCall(tag, idx, sub, 4, 1);
+  g_wSink = pad[depth & 4095];
+  return r;
+}
+
+static void w_single(int mode, const char *tag, int deep) {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.sdoWriteMode = mode;
+  if (deep)
+    (void)WDeepR(80, tag, 0x1010, 3);
+  else
+    (void)WCall(tag, 0x1010, 3, 4, 1);
+  ApiLog("== after %s", tag);  // строки нет, если процесс упал внутри DLL
+}
+
+static void w_td(DWORD len) {
+  char tag[32];
+  InitPort(0);
+  TMO;
+  WtInit();
+  sprintf(tag, "len%lu", (unsigned long)len);
+  (void)WCall(tag, 0x1010, 3, len, 1);
+  ApiLog("== after %s", tag);
+}
+
+// w_ok: вызов без InitMaster; штатные ответы — ack 7 Б (rlen=4), ack+4 Б
+// (rlen=8), флаг 0x7F без бита 7; граничные Node/Index/Sub
+static void sc_w_ok() {
+  static const BYTE nodes[5] = {0, 1, 127, 128, 255};
+  static BYTE rdata[0x20000];
+  int k;
+  WtInit();
+  (void)WCall("noinit", 0x1010, 3, 4, 1);  // -> 7
+  InitPort(0);
+  TMO;
+  g_cfg.sdoWriteMode = 0;
+  (void)WCall("ack7", 0x1010, 3, 4, 1);
+  g_cfg.sdoWriteMode = 1;
+  (void)WCall("ack11", 0x2001, 0, 8, 1);
+  g_cfg.sdoWriteMode = 5;
+  (void)WCall("flag7f", 0xFFFF, 0xFF, 4, 1);
+  for (k = 0; k < 5; k++) {
+    WORD rlen16 = 0xAAAA;
+    WORD r = g_api.SDOWriteData(PORT, nodes[k], 0x1010, 3, 4, g_wt, &rlen16, rdata, 1);
+    ApiLog("SDOWriteData(node=%d) -> %d RDLen=%u", nodes[k], r, rlen16);
+  }
+  g_cfg.sdoWriteMode = 0;
+  (void)WCall("nb-ack", 0x3001, 0, 4, 0);  // non-block: 41, ответ ждёт в записи
+  Sleep(50);
+  (void)WCall("nb-again", 0x3001, 0, 4, 0);  // pre-check: доставка -> разбор -> 0
+  Shutdown();
+}
+
+// w_abort: флаг с битом 0x80 -> CPM_Abort(25), RDLen=4, RData = 4 байта
+static void sc_w_abort() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.sdoWriteMode = 2;
+  (void)WCall("abort80", 0x1000, 0, 1, 1);
+  g_cfg.sdoWriteMode = 3;
+  (void)WCall("abort81", 0x1001, 0, 2, 1);
+  g_cfg.sdoWriteMode = 4;
+  (void)WCall("abortff", 0x1002, 0, 4, 1);
+  Shutdown();
+}
+
+// w_status_err: кадр-статус с кодом != 0 -> код статуса как есть
+static void sc_w_status_err() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.sdoWriteMode = 6;
+  (void)WCall("status05", 0x1010, 3, 4, 1);
+  g_cfg.sdoWriteMode = 14;
+  (void)WCall("wrongnode", 0x1010, 3, 4, 1);  // ответ пришёл на чужой узел -> 35
+  Shutdown();
+}
+
+// w_long: ответы 97 и 252 байта данных — у оригинала перелив rdata[20]
+static void sc_w_long() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.sdoWriteMode = 12;
+  (void)WCall("long97", 0x1010, 3, 4, 1);
+  g_cfg.sdoWriteMode = 13;
+  (void)WCall("long252", 0x1010, 3, 4, 1);
+  g_cfg.sdoWriteMode = 0;
+  (void)WCall("after", 0x1010, 3, 4, 1);
+  Shutdown();
+}
+
+// rlen < 4 при статусе 0: оригинал копирует (uint16)(rlen-4) = 65532..65535 Б
+static void sc_w_stzero() { w_single(7, "st0-status0", 0); }
+static void sc_w_stzero_deep() { w_single(7, "st0-status0-deep", 1); }
+static void sc_w_short3() { w_single(8, "rlen0", 0); }
+static void sc_w_short3_deep() { w_single(8, "rlen0-deep", 1); }
+static void sc_w_short4_deep() { w_single(9, "rlen1-deep", 1); }
+static void sc_w_short5_deep() { w_single(10, "rlen2-deep", 1); }
+static void sc_w_short6_deep() { w_single(11, "rlen3-deep", 1); }
+
+// w_flow_paren: '(' на SDO-записи — pre-check и блок-цикл, block/non-block
+static DWORD WINAPI wRelease(LPVOID p) {
+  int cls = (int)(INT_PTR)p;
+  Sleep(150);
+  ApiLog("[harness] followup release cls=0x%02X", cls);
+  TestFollowupNow(cls);
+  return 0;
+}
+
+static void wReleaseSoon(int cls) {
+  HANDLE t = CreateThread(NULL, 0, wRelease, (LPVOID)(INT_PTR)cls, 0, NULL);
+  if (t)
+    CloseHandle(t);
+}
+
+static void sc_w_flow_paren() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.parenDefer = true;
+  // а) non-block: '(' ждёт в записи
+  g_cfg.processing[0x11] = true;
+  (void)WCall("a-nb1", 0x1010, 3, 4, 0);  // отправка -> 41
+  Sleep(50);
+  (void)WCall("a-nb2", 0x1010, 3, 4, 0);  // pre-check: '(' -> отмена -> 40
+  (void)WCall("a-nb2b", 0x1010, 3, 4, 0);  // данных ещё нет -> 40
+  TestFollowupNow(0x11);
+  Sleep(50);
+  (void)WCall("a-nb3", 0x1010, 3, 4, 0);  // доставка -> разбор -> 0
+  // б) block в pre-check при висящем '(': отмена, цикл до данных из другого потока
+  g_cfg.processing[0x11] = true;
+  (void)WCall("b-nb1", 0x2001, 0, 8, 0);  // -> 41
+  Sleep(50);
+  wReleaseSoon(0x11);
+  (void)WCall("b-blk-pre", 0x2001, 0, 8, 1);  // '(' -> отмена -> ... данные -> 0
+  // в) block: '(' в блок-цикле после отправки
+  g_cfg.processing[0x11] = true;
+  wReleaseSoon(0x11);
+  (void)WCall("c-blk", 0x2002, 1, 4, 1);  // -> 0
+  // г) тишина устройства
+  g_cfg.silent[0x11] = true;
+  (void)WCall("d-nb1", 0x3001, 0, 4, 0);  // -> 41
+  (void)WCall("d-nb2", 0x3001, 0, 4, 0);  // pre-check Wait -> 40
+  (void)WCall("d-blk", 0x3001, 0, 4, 1);  // pre-check -> таймаут 35
+  (void)WCall("d-blk2", 0x3001, 0, 4, 1);  // новая отправка -> 35
+  g_cfg.silent[0x11] = false;
+  Shutdown();
+}
+
+// w_writefail: ошибки ComWrite и отмены; запись остаётся помеченной
+static void sc_w_writefail() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.failWrite[0x11] = 1;
+  (void)WCall("wf-blk", 0x1010, 3, 4, 1);  // кадр не записан -> 39
+  (void)WCall("wf-nb", 0x1010, 3, 4, 0);  // pre-check: Wait -> 40
+  (void)WCall("wf-blk2", 0x1010, 3, 4, 1);  // pre-check: таймаут -> 35
+  g_cfg.failWrite[0x11] = 1;
+  g_cfg.partialWrite = true;
+  (void)WCall("wp-blk", 0x1010, 3, 4, 1);  // короткая запись -> 38
+  (void)WCall("wp-blk2", 0x1010, 3, 4, 1);  // pre-check: таймаут -> 35
+  g_cfg.partialWrite = false;
+  g_cfg.failWrite[0x60] = 1;
+  (void)WCall("cf-blk", 0x1010, 3, 4, 1);  // кадр ушёл, отмена не записалась -> 39
+  (void)WCall("cf-blk2", 0x1010, 3, 4, 1);  // новая отправка -> 0
+  g_cfg.failWrite[0x60] = 1;
+  (void)WCall("cf-nb", 0x2001, 0, 8, 0);  // non-block: отмена не записалась -> 39
+  (void)WCall("cf-nb2", 0x2001, 0, 8, 0);  // новая отправка -> 41
+  (void)WCall("cf-drain", 0x2001, 0, 8, 1);  // забрать ответ предыдущего запроса (pre-check) -> 0
+  // '(' в блок-цикле: отмена за командой проходит, отмена из цикла — нет
+  g_cfg.parenDefer = true;
+  g_cfg.processing[0x11] = true;
+  g_cfg.failWrite[0x60] = 2;
+  (void)WCall("pf-blk", 0x3001, 0, 4, 1);  // -> 39
+  Shutdown();
+}
+
+// w_tdlen: TDLen в границах буфера кадра оригинала (tx[512], TDLen <= 503)
+static void sc_w_tdlen() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  (void)WCall("len0", 0x1010, 3, 0, 1);
+  (void)WCall("len1", 0x1010, 3, 1, 1);
+  (void)WCall("len4", 0x1010, 3, 4, 1);
+  (void)WCall("len100", 0x1010, 3, 100, 1);
+  (void)WCall("len248", 0x1010, 3, 248, 1);  // LEN=255 — максимум поля LEN
+  (void)WCall("len249", 0x1010, 3, 249, 1);  // LEN заворачивается в 0
+  (void)WCall("len256", 0x1010, 3, 256, 1);
+  (void)WCall("len300", 0x1010, 3, 300, 1);
+  (void)WCall("len503", 0x1010, 3, 503, 1);  // последний влезающий в tx[512]
+  Shutdown();
+}
+
+// TDLen > 503: у оригинала memcpy выходит за tx[512] в cookie /saved-регистры
+static void sc_w_tdlen504() { w_td(504); }
+static void sc_w_tdlen600() { w_td(600); }
+static void sc_w_tdlen1000() { w_td(1000); }
+static void sc_w_tdlen65535() { w_td(65535); }
+static void sc_w_tdlen65540() { w_td(65540); }
+
+// Фрагментация входящего кадра (9 Б) с «пустыми» чтениями между порциями
+static void w_frag(int idleBefore, int fragBytes, int gapIdle, const char *tag) {
+  InitPort(0);
+  TMO;
+  WtInit();
+  Sleep(100);  // слить остатки инициализации
+  TestFrag(idleBefore, fragBytes, gapIdle);
+  (void)WCall(tag, 0x1010, 3, 4, 1);
+  Sleep(100);
+  (void)WCall("plain", 0x1010, 3, 4, 1);  // контроль: следующий обмен штатный
+  Shutdown();
+}
+
+static void sc_w_frag_ctrl() { w_frag(0, 4, 0, "frag0-4-0"); }
+static void sc_w_frag7() { w_frag(7, 4, 3, "frag7-4-3"); }
+static void sc_w_frag1x3() { w_frag(0, 1, 3, "frag0-1-3"); }
+static void sc_w_frag1x10() { w_frag(0, 1, 10, "frag0-1-10"); }
+
+// Сегментное SDO-чтение (3000 Б, кадры по 251 Б), канал отдаёт по 64 Б с
+// одним пустым чтением между порциями — как USB-CDC full-speed
+static void sc_w_fragseg() {
+  WORD r;
+  DWORD rdlen;
+  static BYTE buf[4096];
+  InitPort(0);
+  g_api.SetFunctionTimeout(PORT, 1500);
+  Sleep(100);
+  TestFragPersist(64, 1);
+  rdlen = 0xAAAA;
+  memset(buf, 0, sizeof(buf));
+  r = g_api.SDOReadData(PORT, 5, 0x2100, 2, &rdlen, buf, 1);
+  ApiLog("SDOReadData(0x2100,2) seg, канал 64Б+1 пустой -> %d RDLen=%u", r, rdlen);
+  r = g_api.GetFirmwareVersion(PORT, (WORD *)&rdlen, 1);
+  ApiLog("GetFirmwareVersion после -> %d", r);
+  Shutdown();
+}
+
+// w_cancelfail: отмена не записалась ВНУТРИ циклов SDOWriteData (обе ветки)
+static void sc_w_cancelfail() {
+  InitPort(0);
+  TMO;
+  WtInit();
+  g_cfg.parenDefer = true;
+  // а) pre-check: запись ждёт с '('; отмена из pre-check-цикла не записалась -> 39
+  g_cfg.processing[0x11] = true;
+  (void)WCall("a-nb", 0x4001, 0, 4, 0);  // -> 41, '(' в записи
+  Sleep(50);
+  g_cfg.failWrite[0x60] = 1;
+  (void)WCall("a-nb-pre", 0x4001, 0, 4, 0);  // '(' -> отмена FAIL -> 39
+  // б) блок-цикл: отмена за командой проходит, отмена из цикла — нет -> 39
+  g_cfg.processing[0x11] = true;
+  g_cfg.failWriteAfter[0x60] = 1;
+  g_cfg.failWrite[0x60] = 1;
+  (void)WCall("b-blk", 0x4002, 1, 4, 1);  // -> 39
+  // в) то же в block-режиме pre-check
+  g_cfg.processing[0x11] = true;
+  (void)WCall("c-nb", 0x4003, 2, 4, 0);  // -> 41
+  Sleep(50);
+  g_cfg.failWrite[0x60] = 1;
+  (void)WCall("c-blk-pre", 0x4003, 2, 4, 1);  // -> 39
+  Shutdown();
+}
+
+// x_oob_cancel: класс без кадра отмены (0x3A) — CancelRequest сбрасывает запись
+// по формуле g_pdo; Cobid > 0x7FF выводит индекс за границу таблицы реконструкции
+static void sc_x_oob_cancel() {
+  WORD r;
+  InitPort(0);
+  TMO;
+  r = g_api.PDOInhibitTime(PORT, 0x0200, 10, 1);
+  ApiLog("PDOInhibitTime(cob=0x0200) -> %d", r);
+  r = g_api.PDOInhibitTime(PORT, 0x0700, 10, 1);
+  ApiLog("PDOInhibitTime(cob=0x0700) -> %d", r);
+  r = g_api.PDOInhibitTime(PORT, 0x0900, 10, 1);
+  ApiLog("PDOInhibitTime(cob=0x0900) -> %d", r);
+  r = g_api.PDOInhibitTime(PORT, 0x1000, 10, 1);
+  ApiLog("PDOInhibitTime(cob=0x1000) -> %d", r);
+  r = g_api.PDOInhibitTime(PORT, 0xFF00, 10, 1);
+  ApiLog("PDOInhibitTime(cob=0xFF00) -> %d", r);
+  r = g_api.GetFirmwareVersion(PORT, (WORD *)&r, 1);
+  ApiLog("GetFirmwareVersion после -> %d", r);
+  Shutdown();
+}
+
+//---------------------------------------------------------------------------//
 // Реестр сценариев
 //---------------------------------------------------------------------------//
 const Scenario g_scenarios[] = {
@@ -1839,5 +2169,32 @@ const Scenario g_scenarios[] = {
     {"u_device_io", sc_u_device_io},
     {"u_pm_meter", sc_u_pm_meter},
     {"u_pm_thread", sc_u_pm_thread},
+    // [verify] целевые сценарии SDOWriteData (проверка точности реконструкции)
+    {"w_ok", sc_w_ok},
+    {"w_abort", sc_w_abort},
+    {"w_status_err", sc_w_status_err},
+    {"w_long", sc_w_long},
+    {"w_stzero", sc_w_stzero},
+    {"w_stzero_deep", sc_w_stzero_deep},
+    {"w_short3", sc_w_short3},
+    {"w_short3_deep", sc_w_short3_deep},
+    {"w_short4_deep", sc_w_short4_deep},
+    {"w_short5_deep", sc_w_short5_deep},
+    {"w_short6_deep", sc_w_short6_deep},
+    {"w_flow_paren", sc_w_flow_paren},
+    {"w_writefail", sc_w_writefail},
+    {"w_tdlen", sc_w_tdlen},
+    {"w_tdlen504", sc_w_tdlen504},
+    {"w_tdlen600", sc_w_tdlen600},
+    {"w_tdlen1000", sc_w_tdlen1000},
+    {"w_tdlen65535", sc_w_tdlen65535},
+    {"w_tdlen65540", sc_w_tdlen65540},
+    {"w_frag_ctrl", sc_w_frag_ctrl},
+    {"w_frag7", sc_w_frag7},
+    {"w_frag1x3", sc_w_frag1x3},
+    {"w_frag1x10", sc_w_frag1x10},
+    {"w_fragseg", sc_w_fragseg},
+    {"x_oob_cancel", sc_x_oob_cancel},
+    {"w_cancelfail", sc_w_cancelfail},
 };
 const int g_scenarioCount = (int)(sizeof(g_scenarios) / sizeof(g_scenarios[0]));

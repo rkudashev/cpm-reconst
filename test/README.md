@@ -13,11 +13,12 @@
 
 | Файл | Назначение |
 |------|------------|
-| `harness.h/.cpp` | IAT-хуки (CreateFileA/ReadFile/WriteFile/CloseHandle/SetCommState/GetCommState/SetCommTimeouts → виртуальный девайс; GetTickCount → виртуальные тики `TestTickSet`), мок прошивки, логи; режим `--real COM` — без хуков, работа с реальным портом |
-| `scenarios.cpp` | 27 мочных сценариев: 14 базовых (init, sdo_rw, sdo_processing, sdo_timeout, seg_read, pdo_fast, pdo_info, node_mgmt, pdo_config, sync_misc, events, slave_resp, eds, err_paths) + 13 `u_*` из фирменной утилиты CPMUtility.exe (см. `../docs/utility_scenarios.md`) |
+| `harness.h/.cpp` | IAT-хуки (CreateFileA/ReadFile/WriteFile/CloseHandle/SetCommState/GetCommState/SetCommTimeouts → виртуальный девайс; GetTickCount → виртуальные тики `TestTickSet`), мок прошивки, логи; режим `--real COM` — без хуков, работа с реальным портом. Расширения для целевых сценариев помечены `[verify]`: `sdoWriteMode` (15 вариантов ответа на SDO-запись), `failWrite[]`/`failWriteAfter[]`/`partialWrite` (инъекция ошибки записи по классу кадра), `parenDefer`+`TestFollowupNow` (отложенный ответ после `'('`), `TestFrag`/`TestFragPersist` (фрагментация входящего потока с «пустыми» чтениями) |
+| `scenarios.cpp` | 53 мочных сценария: 14 базовых (init, sdo_rw, sdo_processing, sdo_timeout, seg_read, pdo_fast, pdo_info, node_mgmt, pdo_config, sync_misc, events, slave_resp, eds, err_paths) + 13 `u_*` из фирменной утилиты CPMUtility.exe (см. `../docs/utility_scenarios.md`) + 26 целевых `w_*`/`x_oob_cancel` для `SDOWriteData` и RX-потока ([docs/sdo_write_verification.md](../docs/sdo_write_verification.md)) |
 | `scenarios_real.cpp` | 9 сценариев реального железа (`r_*`), отдельный реестр — доступны только в режиме `--real` |
 | `compare.py` | сравнение пары логов (используется и отдельно, и из run_all.py) |
 | `run_all.py` | матрица: сценарии × {оригинал, реконструкция}; сравнение — в docker-образе `book-ocr` (python 3.12), т.к. локальный python 3.4 |
+| `run_edge.py` | граничные целевые сценарии `w_*`, `x_oob_cancel`: отдельный процесс на каждую DLL, печатает код возврата процесса (`0xC0000005` = access violation, `0xC0000409` = /GS cookie) и расхождения логов. Сюда вынесены случаи, где падение одной из DLL — часть проверяемого поведения |
 | `../eds/` | реальные EDS-файлы (GCAN-4056, MK523), копируются в рабочий каталог сценариев с «eds» в имени (`eds`, `u_eds`) |
 
 ## Запуск
@@ -33,10 +34,33 @@ docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" rea-mingw bash -c '
 
 # матрица (Git Bash; testharness.exe — Windows-PE, выполняется на хосте)
 cd I7565CPM_reconstructed/test
-py -I run_all.py            # все 27 сценариев
+py -I run_all.py            # все 40 сценариев
 py -I run_all.py eds init   # подмножество
 py -I run_all.py u_eds      # только сценарии из утилиты: перечислить по имени
+py -I run_edge.py           # граничные целевые сценарии (падения процесса — часть проверки)
 ```
+
+## Целевые сценарии SDOWriteData и RX-потока (`w_*`)
+
+Добавлены сверкой реконструкции с дизассемблером оригинала
+([docs/sdo_write_verification.md](../docs/sdo_write_verification.md)). Штатные
+из них (13) входят в матрицу `run_all.py` и обязаны совпадать; нештатные —
+в `run_edge.py`, где падение процесса — тоже результат, который сравнивается
+(код возврата + логи). Один сценарий = один процесс: упав, не портит остальные.
+
+| Сценарии | Что проверяют | Ожидание |
+|---|---|---|
+| `w_ok`, `w_abort`, `w_status_err`, `w_long`, `w_flow_paren`, `w_writefail`, `w_cancelfail`, `w_tdlen` | штатные ветки: pre-check, `'('` в обоих циклах, ошибки записи и отмены, TDLen 0…503, abort/статусы, узлы 0…255 | совпадают (матрица) |
+| `w_frag_ctrl`, `w_frag7`, `w_frag1x3`, `w_frag1x10`, `w_fragseg` | RX-поток: кадр из нескольких «пустых» чтений и порций; `rdFail` сбрасывается при успешном чтении (Н-1) | совпадают (матрица) |
+| `w_stzero`, `w_short3` | статус 0 при `rlen` < 4, мелкий стек — падают **обе** DLL (`0xC0000005`) | совпадают |
+| `w_stzero_deep`, `w_short3…6_deep` | то же с ≥ 330 КБ занятого стека: оригинал усекает длину копии до 16 бит (Н-2: возвращает 0, `RDLen` = 65532…65535), реконструкция копирует 32-битную длину ≈ 4 ГиБ | `0` vs `0xC0000005` — **расхождение Н-2, не исправлено** |
+| `w_tdlen504` … `w_tdlen65540` | `TDLen` > 503: у оригинала перелив `tx[512]` бьёт по cookie /GS (`0xC0000409`). Реконструкция теперь тоже пишет на стек, но mingw без /GS: 504/600 — переживает, 65540 — усекает `TDLen` до 16 бит и отправляет короткий кадр, 1000/65535 — падает `0xC0000005` | расхождение границ падения (Н-3; коды `0xC0000409` у mingw не воспроизводимы) |
+| `w_long` | ответ на запись с 97/252 байтами данных. **Регрессия**: после сужения `rdata` до 20 Б реконструкция падает `0xC0000005` (перелив из `checkResponse` в кадре mingw), оригинал возвращает 0 — его перелив уходит в мёртвый `tx[512]`. В матрице `w_long` красный до возврата буферу достаточного размера | **расхождение Н-4 после правки** |
+| `x_oob_cancel` | отмена для класса без кадра отмены (`0x3A`) с `Cobid > 0x7FF` выводит `ReqTable::pdo` за границу таблицы (Н-5); последствия записи за таблицей зависят от раскладки данных сборки | в текущей сборке на `0x1000` падают обе DLL, трафик разный |
+
+Стабильность: frag- и paren-сценарии детерминированы (пустые чтения считаются
+харнессом, а не временем); `w_frag1x3`/`w_fragseg`/`w_flow_paren` проверены
+10 повторами без расхождений.
 
 ### Вариант через CMake (образ `cpm-dev`)
 
@@ -47,25 +71,27 @@ posix-threads), cmake+ninja, clang-format/clang-tidy/cppcheck, gcovr/lcov, valgr
 ```bash
 cd "vc 64-bit lib"
 sh re_scripts/build_cmake.sh                      # образ соберётся при первом запуске
-# вручную: cmake -S I7565CPM_reconstructed -B build-mingw -G Ninja #          -DCMAKE_TOOLCHAIN_FILE=re_scripts/mingw.toolchain.cmake -DCMAKE_BUILD_TYPE=
-#          cmake --build build-mingw -j
+# вручную: cmake -S I7565CPM_reconstructed -B I7565CPM_reconstructed/build/win64 -G Ninja #          -DCMAKE_TOOLCHAIN_FILE=re_scripts/mingw.toolchain.cmake -DCMAKE_BUILD_TYPE=
+#          cmake --build I7565CPM_reconstructed/build/win64 -j
 ```
-Артефакты те же: `I7565CPM_rebuilt.dll` и `test/testharness.exe` (матрица 27/27 проверена).
-Внимание: сборка в `build-cov` (покрытие) перезаписывает те же артефакты — после неё
-пересоберите `build-mingw` (`cmake --build build-mingw --clean-first`).
+Артефакты те же: `I7565CPM_rebuilt.dll` и `test/testharness.exe` (матрица 27/27 проверена; с целевыми
+сценариями — 40, см. раздел «Целевые сценарии» выше).
+Внимание: сборка в `build/cov` (покрытие) перезаписывает те же артефакты — после неё
+пересоберите `build/win64` (`cmake --build build/win64 --clean-first`). Каталоги
+сборки — внутри проекта (`I7565CPM_reconstructed/build/<пресет>`), в .gitignore.
 
 ### Покрытие без wine (gcov через GCOV_PREFIX)
 
 ```bash
 # 1) сборка с инструментацией (в контейнере)
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" -w /w cpm-dev bash -c '
-  cmake -S I7565CPM_reconstructed -B build-cov -G Ninja         -DCMAKE_TOOLCHAIN_FILE=/w/re_scripts/mingw.toolchain.cmake -DCMAKE_BUILD_TYPE=         -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage         -DCMAKE_SHARED_LINKER_FLAGS=--coverage && cmake --build build-cov -j'
+  cmake -S I7565CPM_reconstructed -B I7565CPM_reconstructed/build/cov -G Ninja         -DCMAKE_TOOLCHAIN_FILE=/w/re_scripts/mingw.toolchain.cmake -DCMAKE_BUILD_TYPE=         -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage         -DCMAKE_SHARED_LINKER_FLAGS=--coverage && cmake --build I7565CPM_reconstructed/build/cov -j'
 # 2) прогон на хосте — .gcda уезжают в re_work/covdata (GCOV_PREFIX_STRIP=1 срезает "/w")
 export GCOV_PREFIX="$(pwd -W)/re_work/covdata" GCOV_PREFIX_STRIP=1
 for s in init sdo_rw seg_read; do mkdir -p re_work/covrun/$s && (cd re_work/covrun/$s &&   ../../../I7565CPM_reconstructed/test/testharness.exe   ../../../I7565CPM_reconstructed/I7565CPM_rebuilt.dll $s log >/dev/null); done
 # 3) отчёт (в контейнере): сложить .gcda на место и позвать gcovr
-#    cp -r re_work/covdata/build-cov/. build-cov/
-#    gcovr -r . --object-directory build-cov --gcov-executable x86_64-w64-mingw32-gcov #          --filter I7565CPM_reconstructed --txt re_work/coverage/coverage.txt #          --html re_work/coverage/coverage.html
+#    cp -r re_work/covdata/I7565CPM_reconstructed/build/cov/. I7565CPM_reconstructed/build/cov/
+#    gcovr -r . --object-directory I7565CPM_reconstructed/build/cov --gcov-executable x86_64-w64-mingw32-gcov #          --filter I7565CPM_reconstructed --txt re_work/coverage/coverage.txt #          --html re_work/coverage/coverage.html
 ```
 
 ### Статанализ (профиль C++) и стиль
@@ -84,7 +110,7 @@ MISRA C++-профиль — это PVS-Studio/Coverity/Axivion.
 Команда — target `cppcheck` в CMakeLists (через обёртку):
 
 ```bash
-sh re_scripts/build_cmake.sh cppcheck       # == cmake --build build-mingw --target cppcheck
+sh re_scripts/build_cmake.sh cppcheck       # == cmake --build I7565CPM_reconstructed/build/win64 --target cppcheck
 # другой стандарт: переконфигурировать с -DCPPCHECK_REPORT_TYPE=misra-cpp-2023
 # (пример в шапке re_scripts/build_cmake.sh) и повторить; либо автономно:
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" -w /w cpm-dev   cppcheck --report-type=autosar --enable=warning,style,performance,portability --cppcheck-build-dir=/tmp/bdd --std=c++17 --platform=win64            --inline-suppr --quiet -I I7565CPM_reconstructed I7565CPM_reconstructed
@@ -103,10 +129,13 @@ re_work/cppcheck_misracpp2023_report.txt.
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd):/w" -w /w cpm-dev   clang-format --dry-run -Werror I7565CPM_reconstructed/Protocol.hpp
 ```
 
-Итог: `==== итог: 27/27 сценариев совпадают ====`. Логи прогонов остаются в
-`test_runs/<сценарий>_<orig|new>/` для разбора расхождений. Полная матрица
-идёт ~30 с (в `u_scan`, `u_addnode`, `u_connect` есть намеренные ожидания
-таймаутов).
+Итог (матрица 40 сценариев): **39/40** — красный `w_long`, сторож регрессии Н-4
+из `docs/sdo_write_verification.md` (перелив из `rdata[20]` в кадре mingw;
+до сужения буфера сценарий совпадал). Логи прогонов остаются в
+`test_runs/<сценарий>_<orig|new>/` для разбора расхождений, прогоны
+`run_edge.py` — в `edge_runs/`. Полная матрица идёт ~2 мин (в `u_scan`,
+`u_addnode`, `u_connect`, `w_flow_paren`, `w_writefail`, `w_cancelfail` есть
+намеренные ожидания таймаутов).
 
 ## Реальное железо (run_real.py + scenarios_real.cpp)
 
@@ -253,6 +282,14 @@ py -I run_real.py 3 --baud 7 --node 1 r_sdo
     `GetPDOLastData` для COB-ID `0x180/0x280/0x380/0x480 + node`, `0x570`;
   - два потока внутри DLL (`u_pm_thread`): один заблокирован в ожидании
     ответа, второй шлёт команду.
+- **целевые сценарии `SDOWriteData` и RX-потока** (`w_*`): все ветки
+  pre-check и блок-цикла (`'('` + отмена, в т.ч. неуспешная), non-block
+  (41/40), abort/статусы/чужой узел, `TDLen` 0…65540, узлы 0…255, ответы
+  `rlen` = 0…3 и 97/252 байта, ошибки записи/отмены; фрагментация входящего
+  кадра с «пустыми» чтениями (сброс `rdFail` при успешном чтении, Н-1) и
+  сегментное чтение 3000 Б по 64 Б; границы стека — `rlen` < 4 с мелкого и
+  глубокого стека, `TDLen` > 503 (см. таблицу ожиданий в разделе
+  «Целевые сценарии» выше).
 
 Настройки мока для `u_*`: `MockCfg::SetPdoData(...)` — COB-ID, для которых
 `GetPDOLastData` отдаёт данные (по умолчанию `0x185`); `MockCfg::Hold(hold,

@@ -6,8 +6,8 @@
       "name": "win64",
       "displayName": "Windows x64 (mingw-w64 кросс, DLL + testharness)",
       "generator": "Ninja",
-      "toolchainFile": "${sourceDir}/../re_scripts/mingw.toolchain.cmake",
-      "binaryDir": "${sourceDir}/../build-mingw",
+      "toolchainFile": "${sourceDir}/toolchains/mingw.toolchain.cmake",
+      "binaryDir": "${sourceDir}/build/win64",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "" }
     },
     {
@@ -15,14 +15,14 @@
       "displayName": "Windows x86 (mingw-w64 кросс, DLL)",
       "generator": "Ninja",
       "toolchainFile": "${sourceDir}/../re_scripts/mingw32.toolchain.cmake",
-      "binaryDir": "${sourceDir}/../build-mingw32",
+      "binaryDir": "${sourceDir}/build/win32",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "" }
     },
     {
       "name": "linux64",
       "displayName": "Linux x64 (хостовый g++, .so)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/../build-linux64",
+      "binaryDir": "${sourceDir}/build/linux64",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "" }
     },
     {
@@ -30,7 +30,7 @@
       "displayName": "Linux x86 (g++ -m32 multilib, .so)",
       "generator": "Ninja",
       "toolchainFile": "${sourceDir}/../re_scripts/linux32.toolchain.cmake",
-      "binaryDir": "${sourceDir}/../build-linux32",
+      "binaryDir": "${sourceDir}/build/linux32",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "" }
     }
   ]
