@@ -15,10 +15,8 @@
 // реализация — ReqTable.cpp.
 
 #include <stdint.h>
-#include <memory>
+#include <vector>
 #include "ProtocolDefs.hpp"  // DEV_EMPTY
-
-#pragma pack(push, 1)
 
 // Запись ожидания ответа (24 байта).
 //
@@ -44,16 +42,25 @@
 //
 // Буфер buf всегда меньше REC_BUF_MAX (0x400) байт — сегментированный приём
 // больших ответов (total >= REC_BUF_MAX) идёт через временный .seg-файл.
-struct RequestRecord{
+struct RequestRecord {
   uint32_t flag;
   uint32_t t0;   // GetTickCount() момента отправки
-  uint32_t len;  // длина принятых данных
   uint8_t status;
-  uint8_t unused[3];
-  uint8_t *buf;  // буфер данных (malloc), < REC_BUF_MAX
+  std::vector<uint8_t> buf;  // буфер данных (malloc), < REC_BUF_MAX
+
+  RequestRecord() {
+    reset();
+  }
+
+  void reset(void) {
+    flag = REC_FREE;
+    t0 = 0;
+    status = DEV_EMPTY;
+    buf.clear();
+    buf.shrink_to_fit();  // вернуть память, как раньше делал free()
+  }
 };       // ориг.: g_pdo @0x180434570 [8][42][128], g_sdo @0x180014DB0 [8][11][2047]
 
-#pragma pack(pop)
 
 // Размеры плоских таблиц записей. В оригинале таблицы были [8][42][128] и
 // [8][11][2047] — по слоту; здесь по одной таблице на контекст.
@@ -77,17 +84,15 @@ class ReqTable {
   ReqTable();   // calloc обеих таблиц + инициализация «свободна» (ориг. CtxCreate)
   ~ReqTable();  // освобождает только таблицы, НЕ buf записей (квирк оригинала)
 
-  bool ok(void) const;  // обе таблицы аллоцированы
-
   RequestRecord *pdo(uint16_t cmd, uint16_t id);  // формула cmd*128+id
   RequestRecord *sdo(uint16_t cmd, uint16_t id);  // формула 2047*(cmd-0x30)+id
 
-  // Полный сброс обеих таблиц — бывший цикл I7565CPM_ShutdownMaster.
-  void resetAll(void);
+  /// @brief Полный сброс обеих таблиц — бывший цикл I7565CPM_ShutdownMaster.
+  void resetAll();
 
  private:
-  RequestRecord *pdoTable;
-  RequestRecord *sdoTable;
+  std::vector<RequestRecord> pdoTable;
+  std::vector<RequestRecord> sdoTable;
 };
 
 #endif  // REQTABLE_HPP

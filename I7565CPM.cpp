@@ -77,11 +77,6 @@ static uint32_t EdsThreadProc(void *param);  // ThreadFn: конвенцию в�
 static CPM_CTX *CtxCreate(void) {
   try {
     std::unique_ptr<CPM_CTX> ctx = std::make_unique<CPM_CTX>();
-    
-    if (!ctx->proto.req.ok()) {  // calloc таблиц не удался
-      return NULL;
-    }
-
     return ctx.release();
   }
   catch(...) {
@@ -367,17 +362,8 @@ uint16_t CALLBACK I7565CPM_GetFirmwareVersion(CPM_CTX *ctx, uint16_t *Fir_Ver, u
 
 // очистка всех записей узла Node в таблице g_pdo (после Remove*)
 static void ClearNodeRecords(CPM_CTX *ctx, uint8_t node) {
-  int c;
-  RequestRecord *result;
-  for (c = 0; c < 42; c++) {
-    result = ctx->proto.req.pdo((uint16_t)(c + 1), node);
-    result->flag = REC_FREE;
-    result->status = DEV_EMPTY;
-    result->len = 0;
-    if (result->buf) {
-      free(result->buf);
-      result->buf = NULL;
-    }
+  for (int c = 0; c < 42; c++) {
+    ctx->proto.req.pdo((uint16_t)(c + 1), node)->reset();
   }
 }
 
@@ -599,11 +585,20 @@ uint16_t CALLBACK I7565CPM_SDOReadData(CPM_CTX *ctx, uint8_t Node, uint16_t Inde
       *RDLen = 4;
       memcpy(RData, rdata + 4, 4);
       return CPM_Abort;  // [оригинал] 25
+    } else if (rlen >= 4 && rlen < REC_BUF_MAX) {
+      *RDLen = rlen - 4;
+      memcpy(RData, rdata + 4, rlen - 4);
     } else {
-      *RDLen = rlen;
-      if (rlen < REC_BUF_MAX) {
-        *RDLen = rlen - 4;
-        memcpy(RData, rdata + 4, rlen - 4);
+      // большой ответ записан в .seg-файл — узнаём его фактический размер
+      char name[0x32];
+      sprintf(name, "0_%d_%02X%02X_%02X.seg", Node, Index & 0xFF, (Index >> 8) & 0xFF, SubIndex);
+      FILE *f = fopen(name, "rb");
+      if (f) {
+        fseek(f, 0, SEEK_END);
+        *RDLen = static_cast<uint32_t>(ftell(f));
+        fclose(f);
+      } else {
+        *RDLen = 0;
       }
     }
   }

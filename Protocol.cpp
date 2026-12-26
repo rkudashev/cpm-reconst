@@ -308,24 +308,18 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
   uint16_t il = frame.u8(5);     // младший
   uint8_t sub = frame.u8(6);
   uint32_t total = frame.u32le(7);  // полный размер ответа
+  uint32_t segLen = 0;
   char name[0x32];
   FILE *f;
   uint8_t tx[4];
 
   if (marker == 'A') {  // первый сегмент
-    if (result->buf) {
-      free(result->buf);
-      result->buf = NULL;
-      result->len = 0;
-    }
+    result->buf.clear();
+    result->buf.shrink_to_fit();
+
     if (total < REC_BUF_MAX) {
-      result->buf = (uint8_t *)malloc(total + 4);
-      if (!result->buf) {
-        result->status = CPM_MemAllocErr;
-        return;
-      }
-      memcpy(result->buf, frame.field(3), 4);  // заголовок (idx+sub)
-      result->len += 4;
+      result->buf.reserve(total + 4);                        // 1 аллокация сразу под весь ответ
+      result->buf.assign(frame.field(3), frame.field(3) + 4); // size() = 4, без реаллокации
     } else {
       // [квирк] имя из il/ih в ПРЯМОМ порядке (не big-endian) — поэтому
       // SDOReadFile, собирающее "%04X" из Index, файл не находит
@@ -336,13 +330,13 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
         return;
       }
       fclose(f);
-      result->len = 0;
     }
   }
 
   if (total < REC_BUF_MAX) {
-    memcpy(result->buf + result->len, frame.field(0x0B), frame.rest(0x0B));
-    result->len += frame.rest(0x0B);
+    const uint8_t *src = frame.field(0x0B);
+    uint16_t n = frame.rest(0x0B);
+    result->buf.insert(result->buf.end(), src, src + n);
   } else {
     sprintf(name, "0_%d_%02X%02X_%02X.seg", node, il, ih, sub);  // [рефакторинг] слот всегда 0
     f = fopen(name, "r+b");
@@ -352,25 +346,25 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
     }
     fseek(f, 0, SEEK_END);
     fwrite(frame.field(0x0B), 1, frame.rest(0x0B), f);
+    segLen = static_cast<uint32_t>(ftell(f));
     fclose(f);
-    result->len += frame.rest(0x0B);
   }
 
   if (total < REC_BUF_MAX) {
-    if (total < result->len - 4) {
+    if (total < result->buf.size() - 4) {
       result->status = CPM_SegLenErr;
       return;
     }
-    if (result->len - 4 == total) {
+    if (result->buf.size() - 4 == total) {
       result->status = DEV_OK;
       return;
     }  // приём завершён
   } else {
-    if (total < result->len) {
+    if (total < segLen) {
       result->status = CPM_SegLenErr;
       return;
     }
-    if (result->len == total) {
+    if (segLen == total) {
       result->status = DEV_OK;
       return;
     }
@@ -408,11 +402,8 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
         result = req.pdo(b, frame.u8(1));
         if (result->flag == REC_PENDING) {
           if (frame.u8(3) != DEV_PROCESSING) {  // не '(' — сбросить буфер данных
-            result->len = 0;
-            if (result->buf) {
-              free(result->buf);
-              result->buf = NULL;
-            }
+            result->buf.clear();
+            result->buf.shrink_to_fit();
           }
           result->status = frame.u8(3);
         }
@@ -424,11 +415,8 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
     } else {  // SDO-каналы 0x30..0x3A: статус в p[4]
       result = req.sdo(b, frame.u16le(1));
       if (result->flag == REC_PENDING) {
-        result->len = 0;
-        if (result->buf) {
-          free(result->buf);
-          result->buf = NULL;
-        }
+        result->buf.clear();
+        result->buf.shrink_to_fit();
         result->status = frame.u8(4);
       }
     }
@@ -440,16 +428,9 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
   if (b == CMD_PDO_REMOTE || (b >= CMD_GET_PDO_MAP_INFO && b <= CMD_GET_PDO_LAST_DATA)) {
     result = req.sdo(b, frame.u16le(1));
     if (result->flag == REC_PENDING) {
-      result->len = frame.rest(4);
-      if (result->buf)
-        free(result->buf);
-      result->buf = (uint8_t *)malloc(result->len);
-      if (!result->buf) {
-        result->status = CPM_MemAllocErr;
-        return;
-      }
-      memcpy(result->buf, frame.field(4), result->len);
-      result->status = DEV_OK;
+      uint16_t n = frame.rest(4);
+      result->buf.assign(frame.field(4), frame.field(4) + n);
+      result->status = DEV_OK; 
     }
     return;
   }
@@ -471,15 +452,8 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
       // сегментированный SDO-чтение
       onSdoReadSegment(flen, p, result);
     } else {
-      result->len = frame.rest(3);
-      if (result->buf)
-        free(result->buf);
-      result->buf = (uint8_t *)malloc(result->len);
-      if (!result->buf) {
-        result->status = CPM_MemAllocErr;
-        return;
-      }
-      memcpy(result->buf, frame.field(3), result->len);
+      uint16_t n = frame.rest(3);
+      result->buf.assign(frame.field(3), frame.field(3) + n);
       result->status = DEV_OK;
     }
   }
@@ -492,14 +466,7 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
 // Освободить buf записи и сбросить её в «свободна»
 // (бывшие 4 копии эпилога в checkResponse/cancelRequest).
 void Protocol::clearRec(RequestRecord *r) {
-  if (r->buf) {
-    free(r->buf);
-    r->buf = NULL;
-  }
-  r->len = 0;
-  r->status = DEV_EMPTY;
-  r->t0 = 0;
-  r->flag = REC_FREE;
+  r->reset();
 }
 
 // Отмена незавершённого запроса (оригинал FUN_1800033E0).
@@ -567,9 +534,9 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
         return CPM_Processing;  // [особенность оригинала]
     } else {
       *pStatus = status;
-      *pLen = result->len;
-      if (result->len != 0 && result->len < REC_BUF_MAX)
-        memcpy(pData, result->buf, result->len);
+      *pLen = static_cast<uint32_t>(result->buf.size());
+      if (!result->buf.empty() && result->buf.size() < REC_BUF_MAX)
+        memcpy(pData, result->buf.data(), result->buf.size());
       clearRec(result);
       return CPM_NoError;
     }
@@ -584,23 +551,21 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
       if (Sys::TickMs() <= result->t0 + funcTimeout)
         return CPM_Wait;
       result->status = DEV_EMPTY;
-      result->len = 0;
     } else if (status == DEV_PROCESSING) {
       t = Sys::TickMs();
       result->status = DEV_EMPTY;
       if (t <= result->t0 + funcTimeout)
         return CPM_Processing;
-      result->len = 0;
     } else {
       *pStatus = status;
-      *pLen = result->len;
-      if (result->len != 0 && result->len < REC_BUF_MAX)
-        memcpy(pData, result->buf, result->len);
+      *pLen = static_cast<uint32_t>(result->buf.size());
+      if (!result->buf.empty() && result->buf.size() < REC_BUF_MAX) {
+        memcpy(pData, result->buf.data(), result->buf.size());
+      }
       clearRec(result);  // [оригинал] free был без проверки на NULL — эквивалентно
       return CPM_NoError;
     }
-    result->t0 = 0;
-    result->flag = REC_FREE;  // [особенность оригинала] buf не освобождается
+    clearRec(result); 
     return CPM_Timeout;
   }
 
