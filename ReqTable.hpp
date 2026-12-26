@@ -44,14 +44,14 @@
 //
 // Буфер buf всегда меньше REC_BUF_MAX (0x400) байт — сегментированный приём
 // больших ответов (total >= REC_BUF_MAX) идёт через временный .seg-файл.
-typedef struct {
+struct RequestRecord{
   uint32_t flag;
   uint32_t t0;   // GetTickCount() момента отправки
   uint32_t len;  // длина принятых данных
   uint8_t status;
   uint8_t unused[3];
   uint8_t *buf;  // буфер данных (malloc), < REC_BUF_MAX
-} REQ_REC;       // ориг.: g_pdo @0x180434570 [8][42][128], g_sdo @0x180014DB0 [8][11][2047]
+};       // ориг.: g_pdo @0x180434570 [8][42][128], g_sdo @0x180014DB0 [8][11][2047]
 
 #pragma pack(pop)
 
@@ -60,8 +60,8 @@ typedef struct {
 inline constexpr int PDO_REC_COUNT = 0x4B * 128;  // покрытие формулы pdo: cmd до 0x49 при id до 0xFF (9600 записей)
 inline constexpr int SDO_REC_COUNT = 11 * 2047;   // каналы 0x30..0x3A × COB-ID до 0x7FF (22 517 записей)
 
-// Таблицы записей ожидания REQ_REC — состояние «что мы ждём от устройства».
-// Индексация — плоские формулы оригинала (см. REQ_REC):
+// Таблицы записей ожидания RequestRecord — состояние «что мы ждём от устройства».
+// Индексация — плоские формулы оригинала (см. RequestRecord):
 //   pdo: [0x4B][128] — формула cmd*128+id; в оригинале [8][42][128], но
 //        формула применялась К ЛЮБЫМ классам (cancelRequest сбрасывает «по
 //        формуле g_pdo»), так что индексы до 0x49*128+0xFF приходились на
@@ -79,15 +79,15 @@ class ReqTable {
 
   bool ok(void) const;  // обе таблицы аллоцированы
 
-  REQ_REC *pdo(uint16_t cmd, uint16_t id);  // формула cmd*128+id
-  REQ_REC *sdo(uint16_t cmd, uint16_t id);  // формула 2047*(cmd-0x30)+id
+  RequestRecord *pdo(uint16_t cmd, uint16_t id);  // формула cmd*128+id
+  RequestRecord *sdo(uint16_t cmd, uint16_t id);  // формула 2047*(cmd-0x30)+id
 
   // Полный сброс обеих таблиц — бывший цикл I7565CPM_ShutdownMaster.
   void resetAll(void);
 
  private:
-  REQ_REC *pdoTable;
-  REQ_REC *sdoTable;
+  RequestRecord *pdoTable;
+  RequestRecord *sdoTable;
 };
 
 #endif  // REQTABLE_HPP

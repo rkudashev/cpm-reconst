@@ -57,7 +57,7 @@ uint16_t buildFrameData(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, cons
 uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams);
 
 // Пометить запись как «запрос в полёте».
-void markPending(REQ_REC *result);
+void markPending(RequestRecord *result);
 
 //=========================================================================//
 // §К.2 class Protocol — КАРТА                                              //
@@ -87,18 +87,18 @@ class Protocol {
   uint16_t checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData);
   uint16_t cancelRequest(uint16_t cmd, uint16_t id);
   uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
-  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec,
+  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, RequestRecord *rec,
                       bool ignoreWriteErr);
   // data — куда класть данные ответа при ожидании (NULL — внутренний скретч,
   // данные отбрасываются). Нужен экспортам, читающим данные и в ветке «запрос
   // уже в полёте» (ScanNode/GetNodeList -> NodeList).
-  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, RequestRecord *rec,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
   // cmdVoid с раздельными id: TX-кадр строится с txId, а запись/отмена/ожидание —
   // по recId (динамический PDO: в кадре параметр Node, запись адресуется COB-ID).
   uint16_t cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params, uint16_t nParams,
-                     REQ_REC *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
-  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+                     RequestRecord *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
+  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, RequestRecord *rec,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt);
   uint16_t waitAck(uint16_t cmd);
   void sendKeepAlive(void);  // оригинал FUN_1800034F0
@@ -106,10 +106,10 @@ class Protocol {
  private:
   // Освободить buf записи и сбросить её в «свободна»
   // (бывшие 4 копии эпилога в checkResponse/cancelRequest).
-  void clearRec(REQ_REC *r);
+  void clearRec(RequestRecord *r);
 
   void onFrame(uint16_t flen, const uint8_t *p);
-  void onSdoReadSegment(uint16_t flen, const uint8_t *p, REQ_REC *result);
+  void onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *result);
 
   // --- приём: фреймер и его питание (внутренности RX-потока) ---
   static uint32_t rxEntry(void *p);  // трамплин для контракта ThreadFn

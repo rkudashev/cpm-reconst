@@ -156,7 +156,7 @@ uint16_t CALLBACK I7565CPM_InitMaster(CPM_CTX *ctx, uint8_t ComPort, uint8_t Nod
   uint32_t rlen;
   uint8_t rdata[1100];
   uint16_t result, n;
-  REQ_REC *rec;
+  RequestRecord *rec;
 
   if (ctx->com.port() != 0) {  // [рефакторинг] порт открыт (оригинал: slot < 8, 8 = закрыт)
     if (ctx->proto.nodeId != DEV_EMPTY)
@@ -368,7 +368,7 @@ uint16_t CALLBACK I7565CPM_GetFirmwareVersion(CPM_CTX *ctx, uint16_t *Fir_Ver, u
 // очистка всех записей узла Node в таблице g_pdo (после Remove*)
 static void ClearNodeRecords(CPM_CTX *ctx, uint8_t node) {
   int c;
-  REQ_REC *result;
+  RequestRecord *result;
   for (c = 0; c < 42; c++) {
     result = ctx->proto.req.pdo((uint16_t)(c + 1), node);
     result->flag = REC_FREE;
@@ -394,7 +394,7 @@ uint16_t CALLBACK I7565CPM_AddNode(CPM_CTX *ctx, uint8_t Node, uint8_t AddMode, 
   uint8_t node, status, params[5], rdata[1100], tx[16];
   uint32_t rlen;
   uint16_t result, n;
-  REQ_REC *rec;
+  RequestRecord *rec;
 
   if (!CtxReady(ctx, &node))
     return CPM_MasterNotInit;
@@ -641,7 +641,7 @@ uint16_t CALLBACK I7565CPM_SDOWriteData(CPM_CTX *ctx, uint8_t Node, uint16_t Ind
   uint8_t rdata[512] = {0};  // [оригинал] буфер обнулён (там BYTE rdata[20] = {0})
   uint32_t rlen;
   uint16_t result, c, n;
-  REQ_REC *rec;
+  RequestRecord *rec;
   uint8_t tx[512];
 
   if (!CtxReady(ctx, &node))
@@ -879,7 +879,7 @@ uint16_t CALLBACK I7565CPM_GetMultiPDOData(CPM_CTX *ctx, uint8_t PDOCnt, uint16_
   uint8_t n = PDOCnt;
   uint32_t rlen;
   uint16_t i, result, c;
-  REQ_REC *rec;
+  RequestRecord *rec;
 
   if (!CtxReady(ctx, &node)) {
     return CPM_MasterNotInit;
@@ -1047,7 +1047,7 @@ uint16_t CALLBACK I7565CPM_GetPDOMapInfo(CPM_CTX *ctx, uint16_t Cobid, uint16_t 
   uint8_t node, status, tx[5], rdata[1100] = {0};  // [оригинал] буфер обнулён (512 Б)
   uint32_t rlen;
   uint16_t result, n;
-  REQ_REC *rec;
+  RequestRecord *rec;
 
   if (!CtxReady(ctx, &node))
     return CPM_MasterNotInit;

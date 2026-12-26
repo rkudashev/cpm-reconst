@@ -91,7 +91,7 @@ uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const ui
 }
 
 // Пометить запись как «запрос в полёте».
-void markPending(REQ_REC *result) {
+void markPending(RequestRecord *result) {
   result->flag = REC_PENDING;
   result->t0 = Sys::TickMs();
 }
@@ -299,7 +299,7 @@ void Protocol::sendKeepAlive(void)  // оригинал FUN_1800034F0
 // из (slot, node, il, ih, sub) — SDOReadFile ищет "%d_%d_%04X_%02X.seg"
 // от (slot, node, Index, SubIndex) и, как правило, НЕ находит файл: индекс
 // записан двумя полями в порядке (il, ih), т.е. байтами наоборот.
-void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, REQ_REC *result) {
+void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *result) {
   // Заголовок сегмента: [0x10][node][x][marker][ih][il][sub][total32][данные с 0x0B]
   Frame frame = {p, flen};
   uint8_t node = frame.u8(1);
@@ -395,7 +395,7 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, REQ_REC *result
 void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
   uint8_t cls = p[0];
   uint8_t b = cls & 0x7F;
-  REQ_REC *result;
+  RequestRecord *result;
 
   if (b == 0 || flen == 0)  // [оригинал] класс 0 игнорируется
     return;
@@ -491,7 +491,7 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
 
 // Освободить buf записи и сбросить её в «свободна»
 // (бывшие 4 копии эпилога в checkResponse/cancelRequest).
-void Protocol::clearRec(REQ_REC *r) {
+void Protocol::clearRec(RequestRecord *r) {
   if (r->buf) {
     free(r->buf);
     r->buf = NULL;
@@ -540,7 +540,7 @@ uint16_t Protocol::cancelRequest(uint16_t cmd, uint16_t id) {
 //   CPM_NoError — доставлено (данные скопированы в pData, запись сброшена);
 //   CPM_Timeout — таймаут funcTimeout.
 uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData) {
-  REQ_REC *result;
+  RequestRecord *result;
   EVT_REC *evt;
   uint8_t status;
   uint32_t t;
@@ -682,7 +682,7 @@ uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8
 // [оригинал] результаты ComWrite и CancelRequest пробрасываются как есть
 // (ComWrite: 39/38; CancelRequest: 13 для классов без кадра отмены).
 // ignoreWriteErr: true — ошибка записи игнорируется (ScanNode, [оригинал]).
-uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, REQ_REC *rec,
+uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, RequestRecord *rec,
                               bool ignoreWriteErr) {
   uint16_t result, c;
   if (rec)
@@ -699,7 +699,7 @@ uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t 
 // «Пустая» команда (без данных в ответе): pre-check → mark/TX/cancel → (block) ждём.
 // [оригинал] non-block после успешной отправки возвращает CPM_Processing (41),
 // при доставке — байт статуса устройства.
-uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, RequestRecord *rec,
                            WaitMode block, bool ignoreWriteErr, uint8_t *data) {
   return cmdVoidTx(cmd, id, id, idBytes, params, nParams, rec, block, ignoreWriteErr, data);
 }
@@ -707,7 +707,7 @@ uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t 
 // То же с раздельными id: кадр строится с txId, запись/отмена/ожидание — по recId
 // (динамический PDO: в кадре идёт параметр Node, запись адресуется COB-ID).
 uint16_t Protocol::cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params,
-                             uint16_t nParams, REQ_REC *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data) {
+                             uint16_t nParams, RequestRecord *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data) {
   uint8_t tx[1100], status;
   uint16_t n, result;
 
@@ -731,7 +731,7 @@ uint16_t Protocol::cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idB
 
 // Команда с ответом: при доставке возвращает 0 и заполняет *pSt/*pLen/data.
 // [оригинал] для не-block успешной отправки: CPM_Processing (41), *pSt = 0xFF.
-uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, REQ_REC *rec,
+uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, RequestRecord *rec,
                            WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt) {
   uint8_t tx[1100];
   uint16_t n, result;

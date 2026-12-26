@@ -6,7 +6,8 @@
 
 #include <stdlib.h>  // calloc/free
 
-ReqTable::ReqTable() : pdoTable((REQ_REC *)calloc(PDO_REC_COUNT, sizeof(REQ_REC))), sdoTable((REQ_REC *)calloc(SDO_REC_COUNT, sizeof(REQ_REC))) {
+ReqTable::ReqTable() :  pdoTable((RequestRecord *)calloc(PDO_REC_COUNT, sizeof(RequestRecord))), 
+                        sdoTable((RequestRecord *)calloc(SDO_REC_COUNT, sizeof(RequestRecord))) {
   // [оригинал CtxCreate] у свободной записи flag=0, status=DEV_EMPTY
   // (0xFF), buf=NULL; остальные поля — нули от calloc.
   for (int c = 0; pdoTable && c < PDO_REC_COUNT; c++) {
@@ -33,18 +34,18 @@ bool ReqTable::ok(void) const {
   return pdoTable != NULL && sdoTable != NULL;
 }
 
-REQ_REC *ReqTable::pdo(uint16_t cmd, uint16_t id) {
+RequestRecord *ReqTable::pdo(uint16_t cmd, uint16_t id) {
   return &pdoTable[cmd * 128 + (id & 0xFFFF)];
 }
 
-REQ_REC *ReqTable::sdo(uint16_t cmd, uint16_t id) {
+RequestRecord *ReqTable::sdo(uint16_t cmd, uint16_t id) {
   return &sdoTable[2047 * (cmd - 0x30) + (id & 0xFFFF)];
 }
 
 // Полный сброс обеих таблиц — бывший цикл I7565CPM_ShutdownMaster.
 void ReqTable::resetAll(void) {
   for (int c = 0; c < PDO_REC_COUNT; c++) {
-    REQ_REC *r = &pdoTable[c];
+    RequestRecord *r = &pdoTable[c];
     r->flag = REC_FREE;
     r->status = DEV_EMPTY;
     r->len = 0;
@@ -56,7 +57,7 @@ void ReqTable::resetAll(void) {
   }
 
   for (int c = 0; c < SDO_REC_COUNT; c++) {
-    REQ_REC *r = &sdoTable[c];
+    RequestRecord *r = &sdoTable[c];
     r->flag = REC_FREE;
     r->status = DEV_EMPTY;
     r->len = 0;
