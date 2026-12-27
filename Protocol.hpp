@@ -56,9 +56,6 @@ uint16_t buildFrameData(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, cons
 // Кадр без хвостовых данных — вырожденный случай buildFrameData.
 uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams);
 
-// Пометить запись как «запрос в полёте».
-void markPending(RequestRecord *result);
-
 //=========================================================================//
 // §К.2 class Protocol — КАРТА                                              //
 //=========================================================================//
@@ -70,7 +67,6 @@ class Protocol {
   // --- состояние мастера, видимое экспортам ---
   uint8_t nodeId;        // 0xFF = не инициализирован (ориг. 0x180530578[8])
   uint32_t funcTimeout;  // таймаут ожидания, мс; по умолчанию 1000 (ориг. 0x180530580[8])
-  ReqTable req;          // таблицы записей ожидания
   EventHub hub;          // события, ISR, очереди
 
   // --- RX-поток приёма ---
@@ -87,21 +83,26 @@ class Protocol {
   uint16_t checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData);
   uint16_t cancelRequest(uint16_t cmd, uint16_t id);
   uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
-  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, RequestRecord *rec,
-                      bool ignoreWriteErr);
+  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, bool ignoreWriteErr);
   // data — куда класть данные ответа при ожидании (NULL — внутренний скретч,
   // данные отбрасываются). Нужен экспортам, читающим данные и в ветке «запрос
   // уже в полёте» (ScanNode/GetNodeList -> NodeList).
-  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, RequestRecord *rec,
+  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
   // cmdVoid с раздельными id: TX-кадр строится с txId, а запись/отмена/ожидание —
   // по recId (динамический PDO: в кадре параметр Node, запись адресуется COB-ID).
   uint16_t cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params, uint16_t nParams,
-                     RequestRecord *rec, WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
-  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams, RequestRecord *rec,
+                      WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
+  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt);
   uint16_t waitAck(uint16_t cmd);
   void sendKeepAlive(void);  // оригинал FUN_1800034F0
+
+  void markPending(uint16_t cmd, uint16_t id);
+
+  bool isPending(uint16_t cmd, uint16_t id) const;
+  void resetNode(uint8_t node);
+  void resetRequests(void);
 
  private:
   // Освободить buf записи и сбросить её в «свободна»
@@ -122,6 +123,8 @@ class Protocol {
 
   ComPort &link;  // транспорт: read() для runRx, write() для ядра команды
   Thread rx;      // поток приёма
+
+  ReqTable req;          // таблицы записей ожидания
 
   // --- фреймер RX (было локальным состоянием RX-потока оригинала) ---
   enum {                  // состояния автомата сборки кадров

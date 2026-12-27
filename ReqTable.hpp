@@ -87,6 +87,12 @@ class ReqTable {
   RequestRecord *pdo(uint16_t cmd, uint16_t id);  // формула cmd*128+id
   RequestRecord *sdo(uint16_t cmd, uint16_t id);  // формула 2047*(cmd-0x30)+id
 
+  bool isPending(uint16_t cmd, uint16_t id) const;
+
+  /// @brief Сбросить все node-записи (классы 1..42) для node
+  /// @param node - номер узла.
+  void resetNode(uint8_t node);
+
   /// @brief Полный сброс обеих таблиц — бывший цикл I7565CPM_ShutdownMaster.
   void resetAll();
 
