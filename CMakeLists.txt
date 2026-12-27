@@ -37,12 +37,13 @@ endif()
 
 # ---------------------------------------------------------------- библиотека (ординалы 1..78)
 set(LIB_SOURCES
-    I7565CPM.cpp          # экспортируемые функции C-API, EDS-конфигуратор
+    I7565CPM.cpp          # экспортируемые функции C-API
     CpmCtx.cpp            # сеанс мастера: CPM_CTX (CpmCtx.hpp)
     Protocol.cpp          # ядро протокола (Protocol.hpp)
     ProtocolDefs.cpp      # словарь: диапазоны классов, le-хелперы (ProtocolDefs.hpp)
     ReqTable.cpp          # таблицы записей ожидания (ReqTable.hpp)
     EventHub.cpp          # события/ISR/очереди (EventHub.hpp)
+    EdsConfig.cpp         # сценарий конфигурирования узла по EDS (EdsLoad)
     Eds.cpp               # парсер EDS + EdsRunner (Eds.hpp)
     Thread.cpp            # обёртка потоков: std::thread (Thread.hpp)
     ${PLATFORM_DIR}/ComPort.cpp  # транспорт: COM-порт (ComPort.hpp)

@@ -7,9 +7,10 @@
 // 1) Парсер файла (EDS_FILE + EdsInit/EdsLoadFile/EdsGetValue/EdsParseValue):
 //    чтение файла в память и поиск значений секций с поддержкой $NODEID.
 // 2) EdsRunner — состояние асинхронного конфигурирования узла (параметры
-//    + фоновый поток). Само конфигурирование (ConfigureFromEDS) остаётся в
-//    I7565CPM.cpp: оно управляет мастером через экспортируемые API
-//    (AddNode/SetSYNC_List/SetEMCY_List/...), без контекста ему не жить.
+//    + фоновый поток). Само конфигурирование (EdsLoad/ConfigureFromEDS —
+//    EdsConfig.cpp) управляет мастером через экспортируемые API
+//    (AddNode/SetSYNC_List/SetEMCY_List/...); здесь только парсер и
+//    EdsRunner, без CPM_CTX.
 // Оригинал: g_edsParam[8] @0x1800121B0 (шаг 0x106), g_syncStatus[8]
 // @0x1805332B0, g_syncThread[8] @0x1805332C0, KillSyncThread FUN_180002740.
 // Реализация — Eds.cpp; здесь только контракты.

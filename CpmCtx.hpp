@@ -12,7 +12,7 @@
 //   proto  — протокол (записи ожидания, события, RX-поток). Экспортируемые
 //            функции — его клиенты, поле открыто.
 //   eds    — состояние EDS-конфигуратора (поток, статус, параметр). Клиент —
-//            код I7565CPM_EDS_Load; отдельного доступа не требует.
+//            EdsConfig.cpp (сценарий I7565CPM_EDS_Load).
 // Жизненный цикл — create/destroy, initMaster (открытие порта + рукопожатие
 // + команда инициализации), shutdown (кадр + сброс состояния).
 // Реализация — CpmCtx.cpp.
@@ -69,5 +69,10 @@ typedef struct CPM_CTX {
   uint16_t handshake(void);
 
 } CPM_CTX;
+
+// Сценарий I7565CPM_EDS_Load без проверки готовности (её делает экспорт).
+// Реализация — EdsConfig.cpp.
+uint16_t EdsLoad(CPM_CTX *ctx, uint8_t node, char *filePath, uint16_t delayTime, uint16_t resTimeout,
+                 uint8_t blockMode);
 
 #endif  // CPMCTX_HPP
