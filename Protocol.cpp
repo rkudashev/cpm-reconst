@@ -256,19 +256,13 @@ void Protocol::assembleFrames(const uint8_t *rbuf, uint16_t n) {
   }
 }
 
-// Диспетчеризация ISR по непустым очередям (порядок оригинала) + keepalive —
+// Диспетчеризация ISR (обход и порядок — EventHub::dispatchIsr) + keepalive —
 // каждое 5-е обращение (оригинал: счётчик tick5 RX-потока).
 void Protocol::tick(void) {
   tick5++;
 
   if (tick5 >= 5) {
-    hub.fireIsr(ISR_BOOTUP, hub.qBoot);
-    hub.fireIsr(ISR_EMCY, hub.qEmcy);
-    hub.fireIsr(ISR_NMTERR, hub.qNmt);
-    hub.fireIsr(ISR_READSDO, hub.qRsdo);
-    hub.fireIsr(ISR_WRITESDO, hub.qWsdo);
-    hub.fireIsr(ISR_REMOTEPDO, hub.qRpdo);
-    hub.fireIsr(ISR_RXPDO, hub.qXpdo);
+    hub.dispatchIsr();
 
     sendKeepAlive();
 

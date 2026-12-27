@@ -6,6 +6,7 @@
 
 #include <string.h>          // memset/memcpy
 #include "ProtocolDefs.hpp"  // DEV_EMPTY, get_le16
+#include "Sys.hpp"           // Sys::TickMs (markEventPending)
 
 EventHub::EventHub() {
   // [оригинал CtxInit] таблица ISR и записи событий обнуляются, затем
@@ -34,6 +35,85 @@ void EventHub::resetForShutdown(void) {
   qWsdo.clear();
   qRpdo.clear();
   qXpdo.clear();
+}
+
+// Обход ISR по непустым очередям — порядок оригинала (бывш. список
+// семи fireIsr в Protocol::tick; сам счётчик «каждое 5-е обращение» — там же).
+void EventHub::dispatchIsr(void) {
+  fireIsr(ISR_BOOTUP, qBoot);
+  fireIsr(ISR_EMCY, qEmcy);
+  fireIsr(ISR_NMTERR, qNmt);
+  fireIsr(ISR_READSDO, qRsdo);
+  fireIsr(ISR_WRITESDO, qWsdo);
+  fireIsr(ISR_REMOTEPDO, qRpdo);
+  fireIsr(ISR_RXPDO, qXpdo);
+}
+
+// Запись события 0x41/0x42 — «в полёте» (бывш. три строки в
+// ResponseMasterSDO/ResponseMasterPDO: evt = &hub.evt[n], flag, t0).
+void EventHub::markEventPending(uint16_t cmd) {
+  EVT_REC *rec = &evt[cmd - 0x40];
+  rec->flag = REC_PENDING;
+  rec->t0 = Sys::TickMs();
+}
+
+// Установка ISR (бывш. InstallIsr в I7565CPM.cpp; готовность мастера
+// по-прежнему проверяет экспорт — здесь только правила самой таблицы).
+uint16_t EventHub::installIsr(int group, CPM_ISR fn, bool slaveOnly, uint8_t masterNode) {
+  if (isr[group] != NULL)
+    return CPM_NoError;  // слот занят — 0 без проверки Node (0x180001abd)
+  if (slaveOnly && masterNode == 0)
+    return CPM_NodeErr;
+  isr[group] = fn;
+  return CPM_NoError;
+}
+
+uint16_t EventHub::removeIsr(int group, bool slaveOnly, uint8_t masterNode) {
+  if (slaveOnly && masterNode == 0)
+    return CPM_NodeErr;
+  isr[group] = NULL;
+  return CPM_NoError;
+}
+
+bool EventHub::isrInstalled(int group) const {
+  return isr[group] != NULL;
+}
+
+// Достать элемент из очереди, если она не пуста.
+template <typename T>
+static bool takeFrom(Queue<T, 256> &q, T &out) {
+  if (q.isEmpty())
+    return false;
+  out = q.pop();
+  return true;
+}
+
+bool EventHub::popBoot(QBOOT &out) {
+  return takeFrom(qBoot, out);
+}
+
+bool EventHub::popEmcy(QEMCY &out) {
+  return takeFrom(qEmcy, out);
+}
+
+bool EventHub::popNmt(QNMT &out) {
+  return takeFrom(qNmt, out);
+}
+
+bool EventHub::popRsdo(QRSDO &out) {
+  return takeFrom(qRsdo, out);
+}
+
+bool EventHub::popWsdo(QWSDO &out) {
+  return takeFrom(qWsdo, out);
+}
+
+bool EventHub::popRpdo(QRPDO &out) {
+  return takeFrom(qRpdo, out);
+}
+
+bool EventHub::popXpdo(QXPDO &out) {
+  return takeFrom(qXpdo, out);
 }
 
 // Разложить поля события по очередям — бывш. FireEvent.

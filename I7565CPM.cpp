@@ -1280,7 +1280,7 @@ uint16_t CALLBACK I7565CPM_ReadLastEMCY(CPM_CTX *ctx, uint8_t Node, uint8_t *IsN
     return CPM_DataEmpty;  // [оригинал 0x18000a7fc] EMCY нет — 15
   if (result == 0) {
     *IsNew = rdata[0];
-    if (ctx->proto.hub.isr[ISR_EMCY] != NULL)
+    if (ctx->proto.hub.isrInstalled(ISR_EMCY))
       *IsNew = 0;
     memcpy(RData, rdata + 1, rlen - 1);
   }
@@ -1338,25 +1338,19 @@ uint16_t CALLBACK I7565CPM_SDOReadFile(CPM_CTX *ctx, uint8_t Node, uint16_t Inde
 //=========================================================================//
 
 // Установка/снятие ISR. Slave-ISR (SDO/PDO) требуют Node != 0 (slave-режим).
+// Готовность мастера проверяет экспорт; правила таблицы (занятая группа,
+// slave-режим) — EventHub::installIsr/removeIsr.
 
 static uint16_t InstallIsr(CPM_CTX *ctx, int group, CPM_ISR fn, int slaveOnly) {
   if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
-  if (ctx->proto.hub.isr[group] != NULL)
-    return CPM_NoError;  // слот занят — 0 без проверки Node (0x180001abd)
-  if (slaveOnly && ctx->proto.nodeId == 0)
-    return CPM_NodeErr;
-  ctx->proto.hub.isr[group] = fn;
-  return CPM_NoError;
+  return ctx->proto.hub.installIsr(group, fn, slaveOnly != 0, ctx->proto.nodeId);
 }
 
 static uint16_t RemoveIsr(CPM_CTX *ctx, int group, int slaveOnly) {
   if (!CtxReady(ctx, NULL))
     return CPM_MasterNotInit;
-  if (slaveOnly && ctx->proto.nodeId == 0)
-    return CPM_NodeErr;
-  ctx->proto.hub.isr[group] = NULL;
-  return CPM_NoError;
+  return ctx->proto.hub.removeIsr(group, slaveOnly != 0, ctx->proto.nodeId);
 }
 
 uint16_t CALLBACK I7565CPM_InstallBootUpISR(CPM_CTX *ctx, void (*BOOTISR)()) {
@@ -1409,8 +1403,8 @@ uint16_t CALLBACK I7565CPM_RemoveRemotePDOISR(CPM_CTX *ctx) {
 // события всегда известен вызывающему — это порт его Ctx.
 
 uint16_t CALLBACK I7565CPM_GetBootUpNodeAfterAdd(CPM_CTX *ctx, uint8_t *Node) {
-  if (!ctx->proto.hub.qBoot.isEmpty()) {
-    QBOOT e = ctx->proto.hub.qBoot.pop();
+  QBOOT e;
+  if (ctx->proto.hub.popBoot(e)) {
     *Node = e.node;
     return CPM_NoError;
   }
@@ -1421,8 +1415,8 @@ uint16_t CALLBACK I7565CPM_GetEMCYData(CPM_CTX *ctx, uint8_t *Node, uint8_t *Dat
   // [особенность оригинала] EventHub::fire копирует 9 байт кадра «как есть»,
   // а геттер трактует b[0] как узел и b[1..8] как данные — реальный
   // порядок полей в кадре: [узел][8 байт EMCY].
-  if (!ctx->proto.hub.qEmcy.isEmpty()) {
-    QEMCY e = ctx->proto.hub.qEmcy.pop();
+  QEMCY e;
+  if (ctx->proto.hub.popEmcy(e)) {
     *Node = e.b[0];
     memcpy(Data, &e.b[1], 8);
     return CPM_NoError;
@@ -1431,8 +1425,8 @@ uint16_t CALLBACK I7565CPM_GetEMCYData(CPM_CTX *ctx, uint8_t *Node, uint8_t *Dat
 }
 
 uint16_t CALLBACK I7565CPM_GetNMTError(CPM_CTX *ctx, uint8_t *Node, uint8_t *NMTErrMode) {
-  if (!ctx->proto.hub.qNmt.isEmpty()) {
-    QNMT e = ctx->proto.hub.qNmt.pop();
+  QNMT e;
+  if (ctx->proto.hub.popNmt(e)) {
     *Node = e.node;
     *NMTErrMode = e.mode;
     return CPM_NoError;
@@ -1441,8 +1435,8 @@ uint16_t CALLBACK I7565CPM_GetNMTError(CPM_CTX *ctx, uint8_t *Node, uint8_t *NMT
 }
 
 uint16_t CALLBACK I7565CPM_GetMasterReadSDOEvent(CPM_CTX *ctx, uint16_t *Index, uint8_t *SubIndex) {
-  if (!ctx->proto.hub.qRsdo.isEmpty()) {
-    QRSDO e = ctx->proto.hub.qRsdo.pop();
+  QRSDO e;
+  if (ctx->proto.hub.popRsdo(e)) {
     *Index = e.index;
     *SubIndex = e.sub;
     return CPM_NoError;
@@ -1454,8 +1448,8 @@ uint16_t CALLBACK I7565CPM_GetMasterWriteSDOEvent(CPM_CTX *ctx, uint16_t *Index,
                                                   uint8_t *WData) {
   // [особенность оригинала] геттер читает индекс/сабиндекс со смещения 1:
   // d[0] пропускается, idx = d[1..2], sub = d[3], данные = d[4..]
-  if (!ctx->proto.hub.qWsdo.isEmpty()) {
-    QWSDO e = ctx->proto.hub.qWsdo.pop();
+  QWSDO e;
+  if (ctx->proto.hub.popWsdo(e)) {
     *WLen = (uint8_t)(e.len - 4);
     *Index = get_le16(e.d, 1);
     *SubIndex = e.d[3];
@@ -1466,8 +1460,8 @@ uint16_t CALLBACK I7565CPM_GetMasterWriteSDOEvent(CPM_CTX *ctx, uint16_t *Index,
 }
 
 uint16_t CALLBACK I7565CPM_GetMasterRemotePDOEvent(CPM_CTX *ctx, uint16_t *CobId) {
-  if (!ctx->proto.hub.qRpdo.isEmpty()) {
-    QRPDO e = ctx->proto.hub.qRpdo.pop();
+  QRPDO e;
+  if (ctx->proto.hub.popRpdo(e)) {
     *CobId = e.cobid;
     return CPM_NoError;
   }
@@ -1475,8 +1469,8 @@ uint16_t CALLBACK I7565CPM_GetMasterRemotePDOEvent(CPM_CTX *ctx, uint16_t *CobId
 }
 
 uint16_t CALLBACK I7565CPM_GetMasterRxPDOEvent(CPM_CTX *ctx, uint16_t *CobId, uint8_t *WLen, uint8_t *WData) {
-  if (!ctx->proto.hub.qXpdo.isEmpty()) {
-    QXPDO e = ctx->proto.hub.qXpdo.pop();
+  QXPDO e;
+  if (ctx->proto.hub.popXpdo(e)) {
     *CobId = e.cobid;
     *WLen = e.len;
     memcpy(WData, e.d, *WLen);
@@ -1493,7 +1487,6 @@ uint16_t CALLBACK I7565CPM_GetMasterRxPDOEvent(CPM_CTX *ctx, uint16_t *CobId, ui
 uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *ctx, uint8_t ResType, uint16_t Index, uint8_t SubIndex, uint8_t Len,
                                              uint8_t *Data) {
   uint8_t node, tx[11];
-  EVT_REC *evt;
   uint16_t result, c;
 
   if (!CtxReady(ctx, &node))
@@ -1515,9 +1508,7 @@ uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *ctx, uint8_t ResType, uint
   tx[6] = SubIndex;
   memcpy(tx + 7, Data, Len);
 
-  evt = &ctx->proto.hub.evt[1];  // запись события 0x41
-  evt->flag = REC_PENDING;
-  evt->t0 = Sys::TickMs();
+  ctx->proto.hub.markEventPending(CMD_RESP_MASTER_SDO);  // запись события 0x41
   result = ctx->com.write(11, tx);
   if (result != 0)
     return result;
@@ -1529,7 +1520,6 @@ uint16_t CALLBACK I7565CPM_ResponseMasterSDO(CPM_CTX *ctx, uint8_t ResType, uint
 
 uint16_t CALLBACK I7565CPM_ResponseMasterPDO(CPM_CTX *ctx, uint16_t CobId, uint8_t Len, uint8_t *Data) {
   uint8_t node, tx[14], params[1];
-  EVT_REC *evt;
   uint16_t result, c, n;
 
   if (!CtxReady(ctx, &node))
@@ -1538,9 +1528,7 @@ uint16_t CALLBACK I7565CPM_ResponseMasterPDO(CPM_CTX *ctx, uint16_t CobId, uint8
   params[0] = Len;
   n = buildFrameData(tx, CMD_RESP_MASTER_PDO, CobId, 2, params, 1, Data, Len);
 
-  evt = &ctx->proto.hub.evt[2];  // запись события 0x42
-  evt->flag = REC_PENDING;       // EVT_REC ≠ REQ_REC — markPending не подходит
-  evt->t0 = Sys::TickMs();
+  ctx->proto.hub.markEventPending(CMD_RESP_MASTER_PDO);  // запись события 0x42
   result = ctx->com.write(n, tx);
   if (result != 0)
     return result;

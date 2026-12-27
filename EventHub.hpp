@@ -8,13 +8,17 @@
 // 0x40..0x42 (EVT_REC), колбэки пользователя (ISR) и 7 очередей событий.
 // Питание: Protocol::onFrame разбирает кадр CMD_MASTER_EVENT и вызывает
 // EventHub::fire (разложить по очередям); Protocol::tick каждые 5 тиков
-// дёргает fireIsr по непустым очередям; экспорты I7565CPM.cpp вынимают
-// события геттерами Get*Node/Get*Data.
+// зовёт EventHub::dispatchIsr (обход ISR по непустым очередям — порядок
+// оригинала живёт здесь); экспорты I7565CPM.cpp вынимают события
+// popBoot/popEmcy/... и ставят/снимают ISR через installIsr/removeIsr.
+// Состояние (записи evt, таблица isr, очереди) закрыто: напрямую его видит
+// только Protocol (friend) — диспетчер кадров и checkResponse пишут в evt.
 // Реализация — EventHub.cpp; в заголовке только контракты (и шаблон
 // fireIsr — он инстанцируется по типу очереди на месте вызова).
 
 #include <stdint.h>
-#include "Queue.hpp"  // кольцевые очереди событий
+#include "I7565CPM.h"  // CPM_NoError / CPM_NodeErr (installIsr/removeIsr)
+#include "Queue.hpp"   // кольцевые очереди событий
 
 #pragma pack(push, 1)
 
@@ -89,7 +93,33 @@ class EventHub {
   // Разложить поля события по очередям — бывш. FireEvent.
   void fire(uint8_t mask, const uint8_t *p);
 
-  // Вызвать ISR группы, если её очередь непуста (порядок — в Protocol::tick).
+  // Обход ISR: вызвать колбэк группы, если её очередь непуста
+  // (порядок — оригинала; бывш. список из семи fireIsr в Protocol::tick).
+  void dispatchIsr(void);
+
+  // Запись события 0x41/0x42 — «в полёте»: ждём подтверждения устройства
+  // (ответы slave-режима). EVT_REC ≠ REQ_REC — Protocol::markPending не подходит.
+  void markEventPending(uint16_t cmd);
+
+  // Установка/снятие ISR. masterNode — node-id мастера: при slaveOnly и
+  // masterNode == 0 — CPM_NodeErr. Установка в занятую группу — CPM_NoError
+  // без замены и без проверки Node (как в оригинале).
+  uint16_t installIsr(int group, CPM_ISR fn, bool slaveOnly, uint8_t masterNode);
+  uint16_t removeIsr(int group, bool slaveOnly, uint8_t masterNode);
+  bool isrInstalled(int group) const;
+
+  // Достать событие из очереди: false — очередь пуста (экспорт вернёт
+  // CPM_DataEmpty). Разбор полей — на стороне экспорта (геттеры с квирками).
+  bool popBoot(QBOOT &out);
+  bool popEmcy(QEMCY &out);
+  bool popNmt(QNMT &out);
+  bool popRsdo(QRSDO &out);
+  bool popWsdo(QWSDO &out);
+  bool popRpdo(QRPDO &out);
+  bool popXpdo(QXPDO &out);
+
+ private:
+  // Вызвать ISR группы, если её очередь непуста (обходит dispatchIsr).
   template <typename T>
   void fireIsr(int group, const Queue<T, 256> &q) {
     if (!q.isEmpty() && isr[group] != NULL)
@@ -109,6 +139,8 @@ class EventHub {
   Queue<QWSDO, 256> qWsdo;
   Queue<QRPDO, 256> qRpdo;
   Queue<QXPDO, 256> qXpdo;
+
+  friend class Protocol;  // диспетчер кадров и checkResponse сами ведут записи evt
 };
 
 #endif  // EVENTHUB_HPP
