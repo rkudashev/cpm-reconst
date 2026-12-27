@@ -11,7 +11,7 @@
 //   class Protocol (здесь + Protocol.cpp) — кодек + приём + ядро команды.
 //
 // Оглавление (разделы §К.1..§К.4 живут в Protocol.cpp):
-//   словарь протокола .............. ProtocolDefs.hpp/.cpp (константы, CpmCmd, le-хелперы)
+//   словарь протокола .............. ProtocolDefs.hpp/.cpp (константы, Command + COMMANDS, le-хелперы)
 //   записи ожидания ................ ReqTable.hpp/.cpp     (REQ_REC + ReqTable)
 //   события/ISR/очереди ............ EventHub.hpp/.cpp    (EVT_REC, ISR, Q*, EventHub)
 //   §К.1  кадры .................... Frame, buildFrame/Data, markPending (Protocol.cpp)
@@ -77,22 +77,24 @@ class Protocol {
   bool rxActive(void) const;  // поток приёма запущен
 
   // --- ядро команды (вызывают экспортируемые функции) ---
-  uint16_t checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData);
-  uint16_t cancelRequest(uint16_t cmd, uint16_t id);
-  uint16_t waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
-  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, bool ignoreWriteErr);
+  // cmd — Command: код класса (CMD_*) и его свойства из таблицы COMMANDS
+  // (id в кадре, диапазон записей); id — адрес записи ожидания (node или COB-ID).
+  uint16_t checkResponse(Command cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData);
+  uint16_t cancelRequest(Command cmd, uint16_t id);
+  uint16_t waitResponse(Command cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf);
+  uint16_t sendMarked(const uint8_t *frame, uint16_t frameLen, Command cmd, uint16_t recId, bool ignoreWriteErr);
   // data — куда класть данные ответа при ожидании (NULL — внутренний скретч,
   // данные отбрасываются). Нужен экспортам, читающим данные и в ветке «запрос
   // уже в полёте» (ScanNode/GetNodeList -> NodeList).
-  uint16_t cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
+  uint16_t cmdVoid(Command cmd, uint16_t id, const uint8_t *params, uint16_t nParams,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
   // cmdVoid с раздельными id: TX-кадр строится с txId, а запись/отмена/ожидание —
   // по recId (динамический PDO: в кадре параметр Node, запись адресуется COB-ID).
-  uint16_t cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params, uint16_t nParams,
+  uint16_t cmdVoidTx(Command cmd, uint16_t recId, uint16_t txId, const uint8_t *params, uint16_t nParams,
                       WaitMode block, bool ignoreWriteErr, uint8_t *data = NULL);
-  uint16_t cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
+  uint16_t cmdData(Command cmd, uint16_t id, const uint8_t *params, uint16_t nParams,
                    WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt);
-  uint16_t waitAck(uint16_t cmd);
+  uint16_t waitAck(Command cmd);
   void sendKeepAlive(void);  // оригинал FUN_1800034F0
 
   // --- состояние мастера --- (пишет только сеанс CPM_CTX: CpmCtx.hpp)
@@ -100,9 +102,9 @@ class Protocol {
   void setNodeId(uint8_t id);
   void setFuncTimeout(uint32_t ms);      // таймаут ожидания, мс; по умолчанию 1000
 
-  void markPending(uint16_t cmd, uint16_t id);
+  void markPending(Command cmd, uint16_t id);
 
-  bool isPending(uint16_t cmd, uint16_t id) const;
+  bool isPending(Command cmd, uint16_t id) const;
   void resetNode(uint8_t node);
   void resetRequests(void);
 

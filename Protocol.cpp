@@ -476,21 +476,21 @@ void Protocol::clearRec(RequestRecord *r) {
 // (0x2B..0x2F, 0x3A, 0x3B..0x3F, 0x49+) кадр не шлётся, запись всё равно
 // сбрасывается по формуле pdo (особенность оригинала), а функция
 // возвращает CPM_UnknowCmd (13) — вызывающие пробрасывают этот код.
-uint16_t Protocol::cancelRequest(uint16_t cmd, uint16_t id) {
+uint16_t Protocol::cancelRequest(Command cmd, uint16_t id) {
   uint8_t tx[6];
   uint16_t result = CPM_UnknowCmd;
 
   tx[0] = FRAME_MARK;
   tx[2] = CANCEL_TAG;
-  tx[3] = (uint8_t)cmd;
+  tx[3] = cmd.code;
 
-  if (isPdoClass(cmd) || (uint16_t)(cmd - 0x40) < 9) {
+  if (cmd.isPdoClass() || cmd.isEventClass()) {
     tx[1] = 3;
     tx[4] = (uint8_t)id;
     result = link.write(5, tx);
     if (result == 0)
       return CPM_NoError;
-  } else if ((uint16_t)(cmd - 0x30) < 10) {
+  } else if ((uint16_t)(cmd.code - 0x30) < 10) {  // 0x30..0x39: у 0x3A кадра отмены нет
     tx[1] = 4;
     tx[4] = (uint8_t)id;
     tx[5] = (uint8_t)(id >> 8);
@@ -507,13 +507,13 @@ uint16_t Protocol::cancelRequest(uint16_t cmd, uint16_t id) {
 //   CPM_Wait — ответа ещё нет; CPM_Processing — '(' (устройство занято);
 //   CPM_NoError — доставлено (данные скопированы в pData, запись сброшена);
 //   CPM_Timeout — таймаут funcTimeout_.
-uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData) {
+uint16_t Protocol::checkResponse(Command cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData) {
   RequestRecord *result;
   EVT_REC *evt;
   uint8_t status;
   uint32_t t;
 
-  if (isPdoClass(cmd)) {  // классы 1..0x2A
+  if (cmd.isPdoClass()) {  // классы 1..0x2A
     result = req.pdo(cmd, id);
     status = result->status;
     if (status == DEV_EMPTY) {
@@ -545,7 +545,7 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     return CPM_Timeout;
   }
 
-  if (isSdoChannel(cmd)) {  // SDO-каналы 0x30..0x3A
+  if (cmd.isSdoChannel()) {  // SDO-каналы 0x30..0x3A
     result = req.sdo(cmd, id);
     status = result->status;
     if (status == DEV_EMPTY) {
@@ -570,8 +570,8 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     return CPM_Timeout;
   }
 
-  if (cmd >= 0x40) {  // события 0x40..0x42
-    evt = &hub.evt[cmd - 0x40];
+  if (cmd.code >= 0x40) {  // события 0x40..0x42
+    evt = &hub.evt[cmd.code - 0x40];
     status = evt->status;
     if (status == DEV_EMPTY) {
       if (Sys::TickMs() <= evt->t0 + funcTimeout_)
@@ -607,7 +607,7 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
 //   Processing → cancelRequest, неудача → выход; иначе Sleep(1)
 //   Wait       → Sleep(1) если block, иначе выход
 //   Timeout и пр. → выход с кодом
-uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf) {
+uint16_t Protocol::waitResponse(Command cmd, uint16_t id, WaitMode block, uint8_t *pSt, uint32_t *pLen, uint8_t *buf) {
   uint8_t stScratch, bufScratch[1100];
   uint32_t lenScratch;
   uint16_t result;
@@ -648,7 +648,7 @@ uint16_t Protocol::waitResponse(uint16_t cmd, uint16_t id, WaitMode block, uint8
 // [оригинал] результаты ComWrite и CancelRequest пробрасываются как есть
 // (ComWrite: 39/38; CancelRequest: 13 для классов без кадра отмены).
 // ignoreWriteErr: true — ошибка записи игнорируется (ScanNode, [оригинал]).
-uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t cmd, uint16_t recId, bool ignoreWriteErr) {
+uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, Command cmd, uint16_t recId, bool ignoreWriteErr) {
   uint16_t result, c;
 
   markPending(cmd, recId);
@@ -665,14 +665,14 @@ uint16_t Protocol::sendMarked(const uint8_t *frame, uint16_t frameLen, uint16_t 
 // «Пустая» команда (без данных в ответе): pre-check → mark/TX/cancel → (block) ждём.
 // [оригинал] non-block после успешной отправки возвращает CPM_Processing (41),
 // при доставке — байт статуса устройства.
-uint16_t Protocol::cmdVoid(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
+uint16_t Protocol::cmdVoid(Command cmd, uint16_t id, const uint8_t *params, uint16_t nParams,
                            WaitMode block, bool ignoreWriteErr, uint8_t *data) {
-  return cmdVoidTx(cmd, id, id, idBytes, params, nParams, block, ignoreWriteErr, data);
+  return cmdVoidTx(cmd, id, id, params, nParams, block, ignoreWriteErr, data);
 }
 
 // То же с раздельными id: кадр строится с txId, запись/отмена/ожидание — по recId
 // (динамический PDO: в кадре идёт параметр Node, запись адресуется COB-ID).
-uint16_t Protocol::cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idBytes, const uint8_t *params,
+uint16_t Protocol::cmdVoidTx(Command cmd, uint16_t recId, uint16_t txId, const uint8_t *params,
                              uint16_t nParams, WaitMode block, bool ignoreWriteErr, uint8_t *data) {
   uint8_t tx[1100], status;
   uint16_t n, result;
@@ -683,7 +683,7 @@ uint16_t Protocol::cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idB
       return result;
     return status;  // [оригинал] байт статуса
   }
-  n = buildFrame(tx, cmd, txId, idBytes, params, nParams);
+  n = buildFrame(tx, cmd.code, txId, cmd.idBytes(), params, nParams);
   result = sendMarked(tx, n, cmd, recId, ignoreWriteErr);
   if (result != 0)
     return result;
@@ -697,7 +697,7 @@ uint16_t Protocol::cmdVoidTx(uint8_t cmd, uint16_t recId, uint16_t txId, int idB
 
 // Команда с ответом: при доставке возвращает 0 и заполняет *pSt/*pLen/data.
 // [оригинал] для не-block успешной отправки: CPM_Processing (41), *pSt = 0xFF.
-uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t *params, uint16_t nParams,
+uint16_t Protocol::cmdData(Command cmd, uint16_t id, const uint8_t *params, uint16_t nParams,
                            WaitMode block, bool ignoreWriteErr, uint8_t *data, uint32_t *pLen, uint8_t *pSt) {
   uint8_t tx[1100];
   uint16_t n, result;
@@ -708,7 +708,7 @@ uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t 
   if (isPending(cmd, id)) {
     return waitResponse(cmd, id, block, pSt, pLen, data);
   }
-  n = buildFrame(tx, cmd, id, idBytes, params, nParams);
+  n = buildFrame(tx, cmd.code, id, cmd.idBytes(), params, nParams);
   result = sendMarked(tx, n, cmd, id, ignoreWriteErr);
   
   if (result != 0) {
@@ -725,7 +725,7 @@ uint16_t Protocol::cmdData(uint8_t cmd, uint16_t id, int idBytes, const uint8_t 
 // Дождаться подтверждения устройства на ответ slave-мастера (0x41/0x42):
 // доставка -> байт статуса подтверждения; '(' -> отмена (при её неудаче —
 // код отмены); таймаут -> CPM_Timeout (35). [оригинал 0x18000a9b7 / 0x18000ab55]
-uint16_t Protocol::waitAck(uint16_t cmd) {
+uint16_t Protocol::waitAck(Command cmd) {
   uint8_t status, data[10] = {0};
   uint32_t len;
   uint16_t result, c;
@@ -745,14 +745,14 @@ uint16_t Protocol::waitAck(uint16_t cmd) {
   }
 }
 
-void Protocol::markPending(uint16_t cmd, uint16_t id) {
-  RequestRecord *rec = isSdoChannel(cmd) ? req.sdo(cmd, id) : req.pdo(cmd, id);
+void Protocol::markPending(Command cmd, uint16_t id) {
+  RequestRecord *rec = cmd.isSdoChannel() ? req.sdo(cmd.code, id) : req.pdo(cmd.code, id);
   rec->flag = REC_PENDING;
   rec->t0 = Sys::TickMs();
 }
 
-bool Protocol::isPending(uint16_t cmd, uint16_t id) const {
-  return req.isPending(cmd, id);
+bool Protocol::isPending(Command cmd, uint16_t id) const {
+  return req.isPending(cmd.code, id);
 }
 
 void Protocol::resetNode(uint8_t node) {
