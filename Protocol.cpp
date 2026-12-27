@@ -96,15 +96,27 @@ uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const ui
 //=========================================================================//
 
 Protocol::Protocol(ComPort &link_)
-    : nodeId(0xFF), funcTimeout(1000), link(link_), accLen(0), state(FRAMER_SCAN), rdFail(0), tick5(0) {
+    : nodeId_(0xFF), funcTimeout_(1000), link(link_), accLen(0), state(FRAMER_SCAN), rdFail(0), tick5(0) {
   // acc читается только после записи соответствующих байтов, но нулевой
   // старт дешевле, чем «неинициализированное поле» в статанализе (и в
   // оригинале буфер жил в нулях BSS/стека до первого использования).
   memset(acc, 0, sizeof(acc));
   // nodeId = 0xFF — «не инициализирован» (оригинал CtxInit). 0xFF, не 0:
   // иначе после несостоявшего InitMaster (порт открыт, handshake сорвался)
-  // CheckMaster считал бы мастер инициализированным — на реальном железе
+  // CPM_CTX::ready считал бы мастер инициализированным — на реальном железе
   // это видно сразу (ScanNode/Shutdown идут в порт вместо отказа 7).
+}
+
+uint8_t Protocol::nodeId(void) const {
+  return nodeId_;
+}
+
+void Protocol::setNodeId(uint8_t id) {
+  nodeId_ = id;
+}
+
+void Protocol::setFuncTimeout(uint32_t ms) {
+  funcTimeout_ = ms;
 }
 
 // Сброс фреймера: при каждом старте RX-потока (в оригинале состояние было
@@ -273,7 +285,7 @@ void Protocol::tick(void) {
 void Protocol::sendKeepAlive(void)  // оригинал FUN_1800034F0
 {
   uint8_t ka[3];
-  if (nodeId != DEV_EMPTY) {
+  if (nodeId_ != DEV_EMPTY) {
     ka[0] = FRAME_MARK;
     ka[1] = 0x01;
     ka[2] = KEEPALIVE_TAG;
@@ -494,7 +506,7 @@ uint16_t Protocol::cancelRequest(uint16_t cmd, uint16_t id) {
 // Опрос записи: один вызов = один шаг (бывш. CheckResponse).
 //   CPM_Wait — ответа ещё нет; CPM_Processing — '(' (устройство занято);
 //   CPM_NoError — доставлено (данные скопированы в pData, запись сброшена);
-//   CPM_Timeout — таймаут funcTimeout.
+//   CPM_Timeout — таймаут funcTimeout_.
 uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, uint32_t *pLen, uint8_t *pData) {
   RequestRecord *result;
   EVT_REC *evt;
@@ -505,21 +517,21 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     result = req.pdo(cmd, id);
     status = result->status;
     if (status == DEV_EMPTY) {
-      if (Sys::TickMs() <= result->t0 + funcTimeout)
+      if (Sys::TickMs() <= result->t0 + funcTimeout_)
         return CPM_Wait;
     } else if (status == DEV_PROCESSING) {  // '(': устройство обрабатывает
       // [protocol.md §8 п.15] status сбрасывается, только пока окно таймаута
       // активно (ориг. 0x1800012f9..0x18000130f)
       t = Sys::TickMs();
-      if (t <= result->t0 + funcTimeout) {
+      if (t <= result->t0 + funcTimeout_) {
         result->status = DEV_EMPTY;
         return CPM_Processing;
       }
-      // окно истекло — вторая выборка времени: счётчик в последних funcTimeout
+      // окно истекло — вторая выборка времени: счётчик в последних funcTimeout_
       // мс перед переполнением (ориг. 0x180001311..0x180001323) → ещё
       // Processing, причём '(' в записи остаётся
       t = Sys::TickMs();
-      if (0xFFFFFFFFu - t <= funcTimeout)
+      if (0xFFFFFFFFu - t <= funcTimeout_)
         return CPM_Processing;  // [особенность оригинала]
     } else {
       *pStatus = status;
@@ -537,13 +549,13 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     result = req.sdo(cmd, id);
     status = result->status;
     if (status == DEV_EMPTY) {
-      if (Sys::TickMs() <= result->t0 + funcTimeout)
+      if (Sys::TickMs() <= result->t0 + funcTimeout_)
         return CPM_Wait;
       result->status = DEV_EMPTY;
     } else if (status == DEV_PROCESSING) {
       t = Sys::TickMs();
       result->status = DEV_EMPTY;
-      if (t <= result->t0 + funcTimeout)
+      if (t <= result->t0 + funcTimeout_)
         return CPM_Processing;
     } else {
       *pStatus = status;
@@ -562,13 +574,13 @@ uint16_t Protocol::checkResponse(uint16_t cmd, uint16_t id, uint8_t *pStatus, ui
     evt = &hub.evt[cmd - 0x40];
     status = evt->status;
     if (status == DEV_EMPTY) {
-      if (Sys::TickMs() <= evt->t0 + funcTimeout)
+      if (Sys::TickMs() <= evt->t0 + funcTimeout_)
         return CPM_Wait;
       evt->status = DEV_EMPTY;
     } else if (status == DEV_PROCESSING) {
       t = Sys::TickMs();
       evt->status = DEV_EMPTY;
-      if (t <= evt->t0 + funcTimeout)
+      if (t <= evt->t0 + funcTimeout_)
         return CPM_Processing;
       evt->data = 0;
     } else {

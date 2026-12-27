@@ -37,7 +37,8 @@ endif()
 
 # ---------------------------------------------------------------- библиотека (ординалы 1..78)
 set(LIB_SOURCES
-    I7565CPM.cpp          # контекст, RX-поток, экспортируемые функции, EDS-конфигуратор
+    I7565CPM.cpp          # экспортируемые функции C-API, EDS-конфигуратор
+    CpmCtx.cpp            # сеанс мастера: CPM_CTX (CpmCtx.hpp)
     Protocol.cpp          # ядро протокола (Protocol.hpp)
     ProtocolDefs.cpp      # словарь: диапазоны классов, le-хелперы (ProtocolDefs.hpp)
     ReqTable.cpp          # таблицы записей ожидания (ReqTable.hpp)

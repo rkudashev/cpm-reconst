@@ -64,9 +64,6 @@ class Protocol {
  public:
   explicit Protocol(ComPort &link);
 
-  // --- состояние мастера, видимое экспортам ---
-  uint8_t nodeId;        // 0xFF = не инициализирован (ориг. 0x180530578[8])
-  uint32_t funcTimeout;  // таймаут ожидания, мс; по умолчанию 1000 (ориг. 0x180530580[8])
   EventHub hub;          // события, ISR, очереди
 
   // --- RX-поток приёма ---
@@ -98,6 +95,11 @@ class Protocol {
   uint16_t waitAck(uint16_t cmd);
   void sendKeepAlive(void);  // оригинал FUN_1800034F0
 
+  // --- состояние мастера --- (пишет только сеанс CPM_CTX: CpmCtx.hpp)
+  uint8_t nodeId(void) const;            // 0xFF = не инициализирован
+  void setNodeId(uint8_t id);
+  void setFuncTimeout(uint32_t ms);      // таймаут ожидания, мс; по умолчанию 1000
+
   void markPending(uint16_t cmd, uint16_t id);
 
   bool isPending(uint16_t cmd, uint16_t id) const;
@@ -105,6 +107,11 @@ class Protocol {
   void resetRequests(void);
 
  private:
+  // --- состояние мастера (ориг. 0x180530578[8] / 0x180530580[8]) ---
+  // Объявлены до link: порядок совпадает со списком инициализации.
+  uint8_t nodeId_;        // 0xFF = не инициализирован
+  uint32_t funcTimeout_;  // таймаут ожидания, мс; по умолчанию 1000
+
   // Освободить buf записи и сбросить её в «свободна»
   // (бывшие 4 копии эпилога в checkResponse/cancelRequest).
   void clearRec(RequestRecord *r);
