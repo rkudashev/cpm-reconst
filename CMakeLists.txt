@@ -43,6 +43,7 @@ set(LIB_SOURCES
     ProtocolDefs.cpp      # словарь: диапазоны классов, le-хелперы (ProtocolDefs.hpp)
     ReqTable.cpp          # таблицы записей ожидания (ReqTable.hpp)
     EventHub.cpp          # события/ISR/очереди (EventHub.hpp)
+    Framer.cpp            # сборщик кадров потока приёма (Framer.hpp)
     EdsConfig.cpp         # сценарий конфигурирования узла по EDS (EdsLoad)
     Eds.cpp               # парсер EDS + EdsRunner (Eds.hpp)
     Thread.cpp            # обёртка потоков: std::thread (Thread.hpp)

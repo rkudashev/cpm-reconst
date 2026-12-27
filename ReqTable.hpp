@@ -7,7 +7,7 @@
 // REQ_REC — ключевое понятие DLL: одна запись = один отправленный запрос,
 // по которому RX-поток кладёт ответ, а ядро команды его дожидается.
 // Жизненный цикл записи (кто что с ней делает):
-//   markPending ........... пометить «в полёте»      (Protocol.cpp, ядро команды)
+//   markPending ........... пометить «в полёте»      (Protocol::markPending, ядро команды)
 //   Protocol::onFrame / onSdoReadSegment ... положить ответ (приём)
 //   Protocol::cancelRequest ........... сбросить      (отмена)
 //   Protocol::checkResponse ........... выбрать результат (один вызов = один шаг)
@@ -42,25 +42,76 @@
 //
 // Буфер buf всегда меньше REC_BUF_MAX (0x400) байт — сегментированный приём
 // больших ответов (total >= REC_BUF_MAX) идёт через временный .seg-файл.
+// Состояние записи закрыто: поля меняются только методами ниже, каждый
+// повторяет ровно одну операцию бывшего прямого обращения (flag/t0/status/buf).
+// Кто и когда вызывает какой — в таблице жизненного цикла выше.
 struct RequestRecord {
-  uint32_t flag;
-  uint32_t t0;   // GetTickCount() момента отправки
-  uint8_t status;
-  std::vector<uint8_t> buf;  // буфер данных (malloc), < REC_BUF_MAX
-
   RequestRecord() {
     reset();
   }
 
+  // «Свободна»: flag=REC_FREE, t0=0, status=DEV_EMPTY, буфер освобождён.
   void reset(void) {
-    flag = REC_FREE;
-    t0 = 0;
-    status = DEV_EMPTY;
+    flag_ = REC_FREE;
+    t0_ = 0;
+    status_ = DEV_EMPTY;
     buf.clear();
     buf.shrink_to_fit();  // вернуть память, как раньше делал free()
   }
-};       // ориг.: g_pdo @0x180434570 [8][42][128], g_sdo @0x180014DB0 [8][11][2047]
 
+  // --- ожидание ---
+  bool isPending(void) const {
+    return flag_ == REC_PENDING;
+  }
+  // «В полёте»: взвести и запомнить момент отправки (GetTickCount у вызывающего).
+  void markPending(uint32_t now) {
+    flag_ = REC_PENDING;
+    t0_ = now;
+  }
+  // Окно таймаута ещё активно: now <= t0 + timeout (32-битная арифметика —
+  // переполнение счётчика даёт тот же квирк, что и в оригинале).
+  bool withinWindow(uint32_t now, uint32_t timeout) const {
+    return now <= t0_ + timeout;
+  }
+
+  // --- статус (DEV_EMPTY — ответа нет; DEV_PROCESSING — устройство занято) ---
+  uint8_t status(void) const {
+    return status_;
+  }
+  void setStatus(uint8_t st) {
+    status_ = st;
+  }
+
+  // --- данные ответа (всегда < REC_BUF_MAX; большие ответы — через .seg-файл) ---
+  void dropData(void) {
+    buf.clear();
+    buf.shrink_to_fit();
+  }
+  void reserveData(size_t n) {
+    buf.reserve(n);
+  }
+  void assignData(const uint8_t *first, size_t n) {
+    buf.assign(first, first + n);
+  }
+  void appendData(const uint8_t *first, size_t n) {
+    buf.insert(buf.end(), first, first + n);
+  }
+  bool hasData(void) const {
+    return !buf.empty();
+  }
+  size_t dataLen(void) const {
+    return buf.size();
+  }
+  const uint8_t *data(void) const {
+    return buf.data();
+  }
+
+ private:
+  uint32_t flag_;
+  uint32_t t0_;    // GetTickCount() момента отправки
+  uint8_t status_;
+  std::vector<uint8_t> buf;  // буфер данных (malloc), < REC_BUF_MAX
+};       // ориг.: g_pdo @0x180434570 [8][42][128], g_sdo @0x180014DB0 [8][11][2047]
 
 // Размеры плоских таблиц записей. В оригинале таблицы были [8][42][128] и
 // [8][11][2047] — по слоту; здесь по одной таблице на контекст.

@@ -11,23 +11,70 @@
 // зовёт EventHub::dispatchIsr (обход ISR по непустым очередям — порядок
 // оригинала живёт здесь); экспорты I7565CPM.cpp вынимают события
 // popBoot/popEmcy/... и ставят/снимают ISR через installIsr/removeIsr.
-// Состояние (записи evt, таблица isr, очереди) закрыто: напрямую его видит
-// только Protocol (friend) — диспетчер кадров и checkResponse пишут в evt.
+// Состояние (записи evt, таблица isr, очереди) закрыто; Protocol работает с
+// записями событий только через методы (eventRecord + методы EVT_REC).
 // Реализация — EventHub.cpp; в заголовке только контракты (и шаблон
 // fireIsr — он инстанцируется по типу очереди на месте вызова).
 
 #include <stdint.h>
 #include "I7565CPM.h"  // CPM_NoError / CPM_NodeErr (installIsr/removeIsr)
+#include "ProtocolDefs.hpp"  // Command, REC_PENDING/FREE, DEV_EMPTY/OK (EVT_REC)
 #include "Queue.hpp"   // кольцевые очереди событий
 
 #pragma pack(push, 1)
 
-// Запись событий 0x40..0x42 (12 байт) @0x180014C90
+// Запись событий 0x40..0x42 (12 байт) @0x180014C90. Поля закрыты —
+// состояние меняют методы EventHub (markEventPending/deliverEventStatus/...)
+// и сама запись; Protocol читает её через EventHub::eventRecord().
 typedef struct {
+  bool isPending(void) const {
+    return flag == REC_PENDING;
+  }
+  uint8_t status(void) const {
+    return status_;
+  }
+  void setStatus(uint8_t st) {
+    status_ = st;
+  }
+  uint8_t data(void) const {
+    return data_;
+  }
+  void setData(uint8_t d) {
+    data_ = d;
+  }
+  // Взвести ожидание подтверждения устройства ( slave-режим, 0x41/0x42).
+  void markPending(uint32_t now) {
+    flag = REC_PENDING;
+    t0 = now;
+  }
+  bool withinWindow(uint32_t now, uint32_t timeout) const {
+    return now <= t0 + timeout;
+  }
+  // Ответ доставлен: полная очистка (t0, flag, data, status).
+  void release(void) {
+    t0 = 0;
+    flag = REC_FREE;
+    data_ = 0;
+    status_ = DEV_EMPTY;
+  }
+  // Таймаут ожидания: status не трогается (см. Protocol::checkResponse).
+  void abandon(void) {
+    data_ = 0;
+    t0 = 0;
+    flag = REC_FREE;
+  }
+  // Сброс при Shutdown (EventHub::resetForShutdown): t0 не трогается.
+  void resetShallow(void) {
+    flag = REC_FREE;
+    status_ = DEV_EMPTY;
+    data_ = 0;
+  }
+
+ private:
   uint32_t flag;
   uint32_t t0;
-  uint8_t status;  // +8
-  uint8_t data;    // +9
+  uint8_t status_;  // +8
+  uint8_t data_;    // +9
   uint8_t unused[2];
 } EVT_REC;
 
@@ -98,8 +145,17 @@ class EventHub {
   void dispatchIsr(void);
 
   // Запись события 0x41/0x42 — «в полёте»: ждём подтверждения устройства
-  // (ответы slave-режима). EVT_REC ≠ REQ_REC — Protocol::markPending не подходит.
+  // (ответы slave-режима). EVT_REC ≠ RequestRecord — Protocol::markPending
+  // не подходит.
   void markEventPending(uint16_t cmd);
+
+  // --- приём событий (вызывает Protocol::onFrame / checkResponse) ---
+  // Кадр-статус для класса cls (0x40..0x48): статус — в запись, если она
+  // ожидает. Маска CMD_MASTER_EVENT — в запись 0x40. Запись класса — для
+  // пошагового опроса (поля закрыты, доступ только через методы EVT_REC).
+  void deliverEventStatus(uint8_t cls, uint8_t st);
+  void noteEventMask(uint8_t mask);
+  EVT_REC &eventRecord(Command cmd);
 
   // Установка/снятие ISR. masterNode — node-id мастера: при slaveOnly и
   // masterNode == 0 — CPM_NodeErr. Установка в занятую группу — CPM_NoError
@@ -140,7 +196,6 @@ class EventHub {
   Queue<QRPDO, 256> qRpdo;
   Queue<QXPDO, 256> qXpdo;
 
-  friend class Protocol;  // диспетчер кадров и checkResponse сами ведут записи evt
 };
 
 #endif  // EVENTHUB_HPP

@@ -21,7 +21,7 @@ RequestRecord *ReqTable::sdo(uint16_t cmd, uint16_t id) {
 bool ReqTable::isPending(uint16_t cmd, uint16_t id) const {
   const RequestRecord *r = isSdoChannel(cmd) ? &sdoTable[2047 * (cmd - 0x30) + (id & 0xFFFF)]
                                              : &pdoTable[cmd * 128 + (id & 0xFFFF)];
-  return r->flag == REC_PENDING;
+  return r->isPending();
 }
 
 void ReqTable::resetNode(uint8_t node) {

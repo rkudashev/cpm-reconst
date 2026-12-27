@@ -17,7 +17,7 @@
 //   §К.1  кадры .................... Frame, buildFrame/Data, markPending (Protocol.cpp)
 //   §К.2  class Protocol — карта (здесь)
 //   §К.3  приём и RX-поток ......... startRx / stopRx / rxActive / runRx /
-//                                    assembleFrames / rxFailed / tick / onFrame / onSdoReadSegment
+//                                    tick / onFrame / onSdoReadSegment; сборка кадров — Framer.hpp
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
 //                                    sendMarked / cmdVoid / cmdVoidTx / cmdData / waitAck
 //
@@ -41,6 +41,7 @@
 #include "ReqTable.hpp"      // REQ_REC + таблицы записей
 #include "EventHub.hpp"      // EVT_REC, ISR, очереди + EventHub
 #include "Thread.hpp"        // поток приёма
+#include "Framer.hpp"        // сборщик кадров: байты порта -> кадры
 
 //-------------------------------------------------------------------------
 // §К.1 КАДРЫ (реализация в Protocol.cpp)
@@ -121,30 +122,18 @@ class Protocol {
   void onFrame(uint16_t flen, const uint8_t *p);
   void onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *result);
 
-  // --- приём: фреймер и его питание (внутренности RX-потока) ---
-  static uint32_t rxEntry(void *p);  // трамплин для контракта ThreadFn
-  void runRx(void);                  // тело потока приёма (ориг. FUN_1800035A0)
-  // Сброс фреймера: при каждом старте RX-потока (startRx).
-  void resetRx(void);
-  void assembleFrames(const uint8_t *rbuf, uint16_t n);  // байты из порта -> фреймер
-  void rxFailed(void);                                   // неудачное чтение порта
+  // --- приём (внутренности RX-потока) ---
+  static uint32_t rxEntry(void *p);     // трамплин под контракт ThreadFn
+  static void onFrameThunk(void *ctx, uint16_t len, const uint8_t *payload);  // трамплин Framer::FrameSink
+  void runRx(void);                     // тело потока приёма (ориг. FUN_1800035A0)
   void tick(void);  // диспетчеризация ISR + keepalive (каждое 5-е обращение)
 
   ComPort &link;  // транспорт: read() для runRx, write() для ядра команды
   Thread rx;      // поток приёма
+  Framer framer;  // сборщик кадров: feed() из runRx, кадры -> onFrame
 
   ReqTable req;          // таблицы записей ожидания
 
-  // --- фреймер RX (было локальным состоянием RX-потока оригинала) ---
-  enum {                  // состояния автомата сборки кадров
-    FRAMER_SCAN = 0,      // скан: идём по потоку до первого ':'
-    FRAMER_GOT_MARK = 1,  // ':' был последним байтом буфера — ждём LEN
-    FRAMER_PARTIAL = 2    // копим недостающие байты кадра в acc
-  };
-  uint8_t acc[512];  // накопитель (':' + LEN + часть)
-  uint16_t accLen;
-  int state;  // FRAMER_SCAN / FRAMER_GOT_MARK / FRAMER_PARTIAL
-  int rdFail;
   int tick5;
 };
 

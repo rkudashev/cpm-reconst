@@ -5,18 +5,18 @@
 // состояние фреймера) — в заголовке; здесь три уровня кода:
 //   ReqTable (ReqTable.hpp) — таблицы записей ожидания REQ_REC;
 //   EventHub (EventHub.hpp) — события, ISR-колбэки, 7 очередей;
-//   class Protocol — кодек + приём + ядро команды.
+//   class Protocol — кодек + приём + ядро команды; сборка кадров — Framer.
 //
 // Оглавление:
 //   §К.1  кадры .................... Frame, buildFrame/Data, markPending
-//   §К.2  конструктор и RX-поток ... ctor / startRx / stopRx / runRx / resetRx / rxFailed
-//   §К.3  приём .................... assembleFrames / tick / onFrame / onSdoReadSegment
+//   §К.2  конструктор и RX-поток ... ctor / startRx / stopRx / runRx
+//   §К.3  приём .................... tick / onFrame / onSdoReadSegment (кадры собирает Framer)
 //   §К.4  ядро команды ............. checkResponse / cancelRequest / waitResponse /
 //                                    sendMarked / cmdVoid / cmdVoidTx / cmdData / waitAck
 //
 // Транспорт не выбирается: класс получает ComPort& и не знает, как байты
 // ходят по проводу. Поток приёма — тоже здесь (ориг. FUN_1800035A0 был
-// потоком целиком): runRx читает link и питает фреймер. EDS-поток —
+// потоком целиком): runRx читает link и питает Framer. EDS-поток —
 // снаружи (EdsRunner, Eds.hpp). Время — через Sys.hpp (Sys::TickMs/Sys::MsSleep).
 //
 // Партнёр файла в оригинале: FUN_180001010..FUN_1800035A0 (ядро протокола).
@@ -96,11 +96,7 @@ uint16_t buildFrame(uint8_t *tx, uint8_t cmd, uint16_t id, int idBytes, const ui
 //=========================================================================//
 
 Protocol::Protocol(ComPort &link_)
-    : nodeId_(0xFF), funcTimeout_(1000), link(link_), accLen(0), state(FRAMER_SCAN), rdFail(0), tick5(0) {
-  // acc читается только после записи соответствующих байтов, но нулевой
-  // старт дешевле, чем «неинициализированное поле» в статанализе (и в
-  // оригинале буфер жил в нулях BSS/стека до первого использования).
-  memset(acc, 0, sizeof(acc));
+    : nodeId_(0xFF), funcTimeout_(1000), link(link_), framer(onFrameThunk, this), tick5(0) {
   // nodeId = 0xFF — «не инициализирован» (оригинал CtxInit). 0xFF, не 0:
   // иначе после несостоявшего InitMaster (порт открыт, handshake сорвался)
   // CPM_CTX::ready считал бы мастер инициализированным — на реальном железе
@@ -119,24 +115,6 @@ void Protocol::setFuncTimeout(uint32_t ms) {
   funcTimeout_ = ms;
 }
 
-// Сброс фреймера: при каждом старте RX-потока (в оригинале состояние было
-// локальными переменными потока и умирало вместе с ним).
-void Protocol::resetRx(void) {
-  accLen = 0;
-  state = FRAMER_SCAN;
-  rdFail = 0;
-  tick5 = 0;
-}
-
-void Protocol::rxFailed(void)  // неудачное чтение порта
-{
-  if (++rdFail == 10) {
-    state = FRAMER_SCAN;
-    accLen = 0;
-    rdFail = 0;
-  }
-}
-
 //-------------------------------------------------------------------------//
 // RX-поток приёма: старт/стоп/тело.
 // В оригинале это была одна функция FUN_1800035A0 — тело RX-потока вместе
@@ -148,7 +126,7 @@ void Protocol::rxFailed(void)  // неудачное чтение порта
 // в оригинале его состояние было локальными переменными потока и умирало
 // вместе с ним.
 void Protocol::startRx(void) {
-  resetRx();
+  framer.reset();
   rx.start(rxEntry, this);
 }
 
@@ -171,8 +149,8 @@ uint32_t Protocol::rxEntry(void *p)  // трамплин под контракт
   return 0;
 }
 
-// Тело потока приёма: байты из порта -> фреймер (assembleFrames), неудачное
-// чтение -> rxFailed (сброс накопителя за 10 неудач), каждый тик —
+// Тело потока приёма: байты из порта -> Framer::feed, неудачное
+// чтение -> Framer::readFailed (сброс накопителя за 10 неудач), каждый тик —
 // диспетчеризация ISR и keepalive (tick, каждое 5-е обращение).
 void Protocol::runRx(void) {
   uint8_t rbuf[512];
@@ -184,13 +162,10 @@ void Protocol::runRx(void) {
       return;
     }
     
-    if (link.read(&n, rbuf) == 0) {  // считали байты из com
-      assembleFrames(rbuf, n);     // собираем фреймы из массива байт
-      rdFail = 0;
-    }
-    else {
-      rxFailed();
-    }
+    if (link.read(&n, rbuf) == 0)  // считали байты из com
+      framer.feed(rbuf, n);        // собираем кадры из массива байт
+    else
+      framer.readFailed();
 
     tick();
 
@@ -202,70 +177,9 @@ void Protocol::runRx(void) {
 // §К.3 ПРИЁМ: ФРЕЙМЕР И ДИСПЕТЧЕР КАДРОВ                                   //
 //=========================================================================//
 
-// Автомат сборки кадров из байтового потока (оригинал — тело RX-потока
-// FUN_1800035A0). Кадр: ':' + LEN + payload[LEN]; частичные кадры копятся
-// в acc, мусор до ':' пропускается. Полный кадр — в onFrame.
-void Protocol::assembleFrames(const uint8_t *rbuf, uint16_t n) {
-  uint16_t i = 0;
-  bool need_more = false;  // буфер кончился внутри незавершённого кадра — ждём следующее чтение
-  while (i < n && !need_more) {
-    switch (state) {
-      case FRAMER_SCAN:
-        if (rbuf[i] != FRAME_MARK) {
-          i++;
-          break;
-        }  // мусор до ':' — пропустить
-
-        if (i == n - 1) {  // ':' — последний байт в буфере
-          acc[0] = FRAME_MARK;
-          accLen = 1;
-          state = FRAMER_GOT_MARK;
-          need_more = true;
-          break;
-        }
-        {
-          uint8_t lenb = rbuf[i + 1];
-          if ((uint16_t)(n - i - 2) < lenb) {  // целого кадра в буфере нет — копим
-            accLen = n - i;
-            memcpy(acc, rbuf + i, accLen);
-            state = FRAMER_PARTIAL;
-            need_more = true;
-            break;
-          }
-          onFrame(lenb, rbuf + i + 2);
-          i = (uint16_t)(i + lenb + 2);
-        }
-        break;
-      case FRAMER_GOT_MARK:
-        if ((uint16_t)(n - 1) < rbuf[0]) {  // LEN не доехал целиком
-          memcpy(acc + 1, rbuf, n);
-          accLen = n + 1;
-          state = FRAMER_PARTIAL;
-          need_more = true;
-          break;
-        }
-        memcpy(acc + 1, rbuf, rbuf[0] + 1);
-        onFrame(rbuf[0], acc + 2);
-        i = (uint16_t)(i + rbuf[0] + 1);
-        state = FRAMER_SCAN;
-        accLen = 0;
-        break;
-      default:  // FRAMER_PARTIAL
-        uint16_t need = (uint16_t)(acc[1] - accLen + 2);
-        if (need <= (uint16_t)(n - i)) {  // довозит недостающее — кадр собран
-          memcpy(acc + accLen, rbuf + i, need);
-          onFrame((uint16_t)(accLen + need - 2), acc + 2);
-          i = (uint16_t)(i + need);
-          state = FRAMER_SCAN;
-          accLen = 0;
-        } else {  // и этого мало — ждём следующее чтение
-          memcpy(acc + accLen, rbuf + i, n - i);
-          accLen += n - i;
-          need_more = true;
-        }
-        break;
-    }
-  }
+// Трамплин Framer::FrameSink: собранный кадр — в диспетчер.
+void Protocol::onFrameThunk(void *ctx, uint16_t len, const uint8_t *payload) {
+  static_cast<Protocol *>(ctx)->onFrame(len, payload);
 }
 
 // Диспетчеризация ISR (обход и порядок — EventHub::dispatchIsr) + keepalive —
@@ -315,19 +229,18 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
   uint8_t tx[4];
 
   if (marker == 'A') {  // первый сегмент
-    result->buf.clear();
-    result->buf.shrink_to_fit();
+    result->dropData();
 
     if (total < REC_BUF_MAX) {
-      result->buf.reserve(total + 4);                        // 1 аллокация сразу под весь ответ
-      result->buf.assign(frame.field(3), frame.field(3) + 4); // size() = 4, без реаллокации
+      result->reserveData(total + 4);                              // 1 аллокация сразу под весь ответ
+      result->assignData(frame.field(3), 4);                       // size() = 4, без реаллокации
     } else {
       // [квирк] имя из il/ih в ПРЯМОМ порядке (не big-endian) — поэтому
       // SDOReadFile, собирающее "%04X" из Index, файл не находит
       sprintf(name, "0_%d_%02X%02X_%02X.seg", node, il, ih, sub);  // [рефакторинг] слот всегда 0
       f = fopen(name, "wb+");                                      // modeCreate|ReadWrite|Binary
       if (!f) {
-        result->status = CPM_MemAllocErr;
+        result->setStatus(CPM_MemAllocErr);
         return;
       }
       fclose(f);
@@ -337,12 +250,12 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
   if (total < REC_BUF_MAX) {
     const uint8_t *src = frame.field(0x0B);
     uint16_t n = frame.rest(0x0B);
-    result->buf.insert(result->buf.end(), src, src + n);
+    result->appendData(src, n);
   } else {
     sprintf(name, "0_%d_%02X%02X_%02X.seg", node, il, ih, sub);  // [рефакторинг] слот всегда 0
     f = fopen(name, "r+b");
     if (!f) {
-      result->status = CPM_MemAllocErr;
+      result->setStatus(CPM_MemAllocErr);
       return;
     }
     fseek(f, 0, SEEK_END);
@@ -352,21 +265,21 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
   }
 
   if (total < REC_BUF_MAX) {
-    if (total < result->buf.size() - 4) {
-      result->status = CPM_SegLenErr;
+    if (total < result->dataLen() - 4) {
+      result->setStatus(CPM_SegLenErr);
       return;
     }
-    if (result->buf.size() - 4 == total) {
-      result->status = DEV_OK;
+    if (result->dataLen() - 4 == total) {
+      result->setStatus(DEV_OK);
       return;
     }  // приём завершён
   } else {
     if (total < segLen) {
-      result->status = CPM_SegLenErr;
+      result->setStatus(CPM_SegLenErr);
       return;
     }
     if (segLen == total) {
-      result->status = DEV_OK;
+      result->setStatus(DEV_OK);
       return;
     }
   }
@@ -376,11 +289,11 @@ void Protocol::onSdoReadSegment(uint16_t flen, const uint8_t *p, RequestRecord *
   tx[1] = 0x02;
   tx[2] = SEG_NEXT_TAG;
   tx[3] = node;
-  result->status = DEV_PROCESSING;  // '(' = идёт приём
+  result->setStatus(DEV_PROCESSING);  // '(' = идёт приём
   {
     uint16_t w = link.write(4, tx);  // [оригинал 0x180003286] код записи как есть (39/38)
     if (w != 0)
-      result->status = (uint8_t)w;
+      result->setStatus((uint8_t)w);
   }
 }
 
@@ -401,24 +314,20 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
     if (flen == 4) {
       if (b < 0x41) {  // классы 1..0x2A (req.pdo)
         result = req.pdo(b, frame.u8(1));
-        if (result->flag == REC_PENDING) {
+        if (result->isPending()) {
           if (frame.u8(3) != DEV_PROCESSING) {  // не '(' — сбросить буфер данных
-            result->buf.clear();
-            result->buf.shrink_to_fit();
+            result->dropData();
           }
-          result->status = frame.u8(3);
+          result->setStatus(frame.u8(3));
         }
       } else {  // классы >= 0x41 (записи событий)
-        EVT_REC *evt = &hub.evt[b - 0x40];
-        if (evt->flag == REC_PENDING)
-          evt->status = frame.u8(3);
+        hub.deliverEventStatus(b, frame.u8(3));
       }
     } else {  // SDO-каналы 0x30..0x3A: статус в p[4]
       result = req.sdo(b, frame.u16le(1));
-      if (result->flag == REC_PENDING) {
-        result->buf.clear();
-        result->buf.shrink_to_fit();
-        result->status = frame.u8(4);
+      if (result->isPending()) {
+        result->dropData();
+        result->setStatus(frame.u8(4));
       }
     }
     return;
@@ -428,10 +337,10 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
   // SDO-канальные данные: 0x31 PDORemote, 0x37 GetPDOMapInfo, 0x38 GetPDOLastData
   if (b == CMD_PDO_REMOTE || (b >= CMD_GET_PDO_MAP_INFO && b <= CMD_GET_PDO_LAST_DATA)) {
     result = req.sdo(b, frame.u16le(1));
-    if (result->flag == REC_PENDING) {
+    if (result->isPending()) {
       uint16_t n = frame.rest(4);
-      result->buf.assign(frame.field(4), frame.field(4) + n);
-      result->status = DEV_OK; 
+      result->assignData(frame.field(4), n);
+      result->setStatus(DEV_OK);
     }
     return;
   }
@@ -441,21 +350,20 @@ void Protocol::onFrame(uint16_t flen, const uint8_t *p) {
     uint8_t mask = frame.u8(3);
     if (mask != 0)
       hub.fire(mask, p);
-    hub.evt[0].data = mask;  // запись [slot][0x40]
-    hub.evt[0].status = DEV_OK;
+    hub.noteEventMask(mask);  // запись [slot][0x40]
     return;
   }
 
   // классы 1..42 (включая 0x10 SDO-чтение и 0x49 BootUp)
   result = req.pdo(b, frame.u8(1));
-  if (result->flag == REC_PENDING) {
+  if (result->isPending()) {
     if (b == CMD_SDO_READ && (frame.u8(3) == 'A' || frame.u8(3) == 0)) {
       // сегментированный SDO-чтение
       onSdoReadSegment(flen, p, result);
     } else {
       uint16_t n = frame.rest(3);
-      result->buf.assign(frame.field(3), frame.field(3) + n);
-      result->status = DEV_OK;
+      result->assignData(frame.field(3), n);
+      result->setStatus(DEV_OK);
     }
   }
 }
@@ -499,8 +407,8 @@ uint16_t Protocol::cancelRequest(Command cmd, uint16_t id) {
       return CPM_NoError;
   }
 
-  clearRec(req.pdo(cmd, id));  // формула pdo для любых классов
-  return result;               // 13 или результат ComWrite
+  clearRec(req.pdo(cmd.code, id));  // формула pdo для любых классов
+  return result;                    // 13 или результат ComWrite
 }
 
 // Опрос записи: один вызов = один шаг (бывш. CheckResponse).
@@ -514,17 +422,17 @@ uint16_t Protocol::checkResponse(Command cmd, uint16_t id, uint8_t *pStatus, uin
   uint32_t t;
 
   if (cmd.isPdoClass()) {  // классы 1..0x2A
-    result = req.pdo(cmd, id);
-    status = result->status;
+    result = req.pdo(cmd.code, id);
+    status = result->status();
     if (status == DEV_EMPTY) {
-      if (Sys::TickMs() <= result->t0 + funcTimeout_)
+      if (result->withinWindow(Sys::TickMs(), funcTimeout_))
         return CPM_Wait;
     } else if (status == DEV_PROCESSING) {  // '(': устройство обрабатывает
       // [protocol.md §8 п.15] status сбрасывается, только пока окно таймаута
       // активно (ориг. 0x1800012f9..0x18000130f)
       t = Sys::TickMs();
-      if (t <= result->t0 + funcTimeout_) {
-        result->status = DEV_EMPTY;
+      if (result->withinWindow(t, funcTimeout_)) {
+        result->setStatus(DEV_EMPTY);
         return CPM_Processing;
       }
       // окно истекло — вторая выборка времени: счётчик в последних funcTimeout_
@@ -535,9 +443,9 @@ uint16_t Protocol::checkResponse(Command cmd, uint16_t id, uint8_t *pStatus, uin
         return CPM_Processing;  // [особенность оригинала]
     } else {
       *pStatus = status;
-      *pLen = static_cast<uint32_t>(result->buf.size());
-      if (!result->buf.empty() && result->buf.size() < REC_BUF_MAX)
-        memcpy(pData, result->buf.data(), result->buf.size());
+      *pLen = static_cast<uint32_t>(result->dataLen());
+      if (result->hasData() && result->dataLen() < REC_BUF_MAX)
+        memcpy(pData, result->data(), result->dataLen());
       clearRec(result);
       return CPM_NoError;
     }
@@ -546,56 +454,51 @@ uint16_t Protocol::checkResponse(Command cmd, uint16_t id, uint8_t *pStatus, uin
   }
 
   if (cmd.isSdoChannel()) {  // SDO-каналы 0x30..0x3A
-    result = req.sdo(cmd, id);
-    status = result->status;
+    result = req.sdo(cmd.code, id);
+    status = result->status();
     if (status == DEV_EMPTY) {
-      if (Sys::TickMs() <= result->t0 + funcTimeout_)
+      if (result->withinWindow(Sys::TickMs(), funcTimeout_))
         return CPM_Wait;
-      result->status = DEV_EMPTY;
+      result->setStatus(DEV_EMPTY);
     } else if (status == DEV_PROCESSING) {
       t = Sys::TickMs();
-      result->status = DEV_EMPTY;
-      if (t <= result->t0 + funcTimeout_)
+      result->setStatus(DEV_EMPTY);
+      if (result->withinWindow(t, funcTimeout_))
         return CPM_Processing;
     } else {
       *pStatus = status;
-      *pLen = static_cast<uint32_t>(result->buf.size());
-      if (!result->buf.empty() && result->buf.size() < REC_BUF_MAX) {
-        memcpy(pData, result->buf.data(), result->buf.size());
+      *pLen = static_cast<uint32_t>(result->dataLen());
+      if (result->hasData() && result->dataLen() < REC_BUF_MAX) {
+        memcpy(pData, result->data(), result->dataLen());
       }
       clearRec(result);  // [оригинал] free был без проверки на NULL — эквивалентно
       return CPM_NoError;
     }
-    clearRec(result); 
+    clearRec(result);
     return CPM_Timeout;
   }
 
   if (cmd.code >= 0x40) {  // события 0x40..0x42
-    evt = &hub.evt[cmd.code - 0x40];
-    status = evt->status;
+    evt = &hub.eventRecord(cmd);
+    status = evt->status();
     if (status == DEV_EMPTY) {
-      if (Sys::TickMs() <= evt->t0 + funcTimeout_)
+      if (evt->withinWindow(Sys::TickMs(), funcTimeout_))
         return CPM_Wait;
-      evt->status = DEV_EMPTY;
+      evt->setStatus(DEV_EMPTY);
     } else if (status == DEV_PROCESSING) {
       t = Sys::TickMs();
-      evt->status = DEV_EMPTY;
-      if (t <= evt->t0 + funcTimeout_)
+      evt->setStatus(DEV_EMPTY);
+      if (evt->withinWindow(t, funcTimeout_))
         return CPM_Processing;
-      evt->data = 0;
+      evt->setData(0);
     } else {
       *pStatus = status;
       *pLen = 1;
-      pData[0] = evt->data;
-      evt->t0 = 0;
-      evt->flag = REC_FREE;
-      evt->data = 0;
-      evt->status = DEV_EMPTY;
+      pData[0] = evt->data();
+      evt->release();
       return CPM_NoError;
     }
-    evt->data = 0;
-    evt->t0 = 0;
-    evt->flag = REC_FREE;
+    evt->abandon();
     return CPM_Timeout;
   }
 
@@ -747,8 +650,7 @@ uint16_t Protocol::waitAck(Command cmd) {
 
 void Protocol::markPending(Command cmd, uint16_t id) {
   RequestRecord *rec = cmd.isSdoChannel() ? req.sdo(cmd.code, id) : req.pdo(cmd.code, id);
-  rec->flag = REC_PENDING;
-  rec->t0 = Sys::TickMs();
+  rec->markPending(Sys::TickMs());
 }
 
 bool Protocol::isPending(Command cmd, uint16_t id) const {

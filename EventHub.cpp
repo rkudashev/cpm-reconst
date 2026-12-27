@@ -17,16 +17,14 @@ EventHub::EventHub() {
   memset(isr, 0, sizeof(isr));
   memset(evt, 0, sizeof(evt));
   for (int i = 0; i < (int)(sizeof(evt) / sizeof(evt[0])); i++)
-    evt[i].status = DEV_EMPTY;
+    evt[i].setStatus(DEV_EMPTY);
 }
 
 // Сброс при Shutdown: события 0..2 и очереди, КРОМЕ qBoot (счётчики
 // BootUp переживают Shutdown — [protocol.md §8 п.3], квирк оригинала).
 void EventHub::resetForShutdown(void) {
   for (int s = 0; s < 3; s++) {
-    evt[s].flag = REC_FREE;
-    evt[s].status = DEV_EMPTY;
-    evt[s].data = 0;
+    evt[s].resetShallow();
   }
 
   qEmcy.clear();
@@ -52,9 +50,27 @@ void EventHub::dispatchIsr(void) {
 // Запись события 0x41/0x42 — «в полёте» (бывш. три строки в
 // ResponseMasterSDO/ResponseMasterPDO: evt = &hub.evt[n], flag, t0).
 void EventHub::markEventPending(uint16_t cmd) {
-  EVT_REC *rec = &evt[cmd - 0x40];
-  rec->flag = REC_PENDING;
-  rec->t0 = Sys::TickMs();
+  evt[cmd - 0x40].markPending(Sys::TickMs());
+}
+
+// Ответ устройства на событие класса cls (0x40..0x48): статус — в запись,
+// если она ожидает.
+void EventHub::deliverEventStatus(uint8_t cls, uint8_t st) {
+  EVT_REC &rec = evt[cls - 0x40];
+  if (rec.isPending())
+    rec.setStatus(st);
+}
+
+// Пришло событие CMD_MASTER_EVENT: маска — в запись 0x40 (бывш. две строки в
+// Protocol::onFrame).
+void EventHub::noteEventMask(uint8_t mask) {
+  evt[0].setData(mask);
+  evt[0].setStatus(DEV_OK);
+}
+
+// Запись события для опроса (Protocol::checkResponse): по коду класса.
+EVT_REC &EventHub::eventRecord(Command cmd) {
+  return evt[cmd.code - 0x40];
 }
 
 // Установка ISR (бывш. InstallIsr в I7565CPM.cpp; готовность мастера
