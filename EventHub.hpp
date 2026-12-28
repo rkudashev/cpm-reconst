@@ -19,56 +19,65 @@
 #pragma pack(push, 1)
 
 // Запись событий 0x40..0x42 (12 байт) @0x180014C90
-typedef struct {
+struct EVT_REC {
   uint32_t flag;
   uint32_t t0;
   uint8_t status;  // +8
   uint8_t data;    // +9
   uint8_t unused[2];
-} EVT_REC;
+};
 
 #pragma pack(pop)
 
 // Таблица ISR: 7 групп по 8 слотов @0x180014AD0..0x180014C50, шаг группы 0x40
-typedef void (*CPM_ISR)(void);
-enum {
-  ISR_REMOTEPDO = 0,  // 0x180014AD0
-  ISR_RXPDO = 1,      // 0x180014B10
-  ISR_WRITESDO = 2,   // 0x180014B50
-  ISR_READSDO = 3,    // 0x180014B90
-  ISR_NMTERR = 4,     // 0x180014BD0
-  ISR_EMCY = 5,       // 0x180014C10
-  ISR_BOOTUP = 6,     // 0x180014C50
-  ISR_GROUP_COUNT
+using CPM_ISR = void (*)(void);
+
+enum class ISR : uint8_t {
+  REMOTE_PDO  = 0,  // 0x180014AD0
+  RX_PDO      = 1,  // 0x180014B10
+  WRITE_SDO   = 2,  // 0x180014B50
+  READ_SDO    = 3,  // 0x180014B90
+  NMT_ERR     = 4,  // 0x180014BD0
+  EMCY        = 5,  // 0x180014C10
+  BOOT_UP     = 6,  // 0x180014C50
+  GROUP_COUNT
 };
 
 // ---- Кольцевые очереди событий (глобальные, по 256 записей) ----
 #pragma pack(push, 1)
+
 typedef struct {
   uint8_t node;
 } QBOOT;  // ориг. 2 (+slot)
+
 typedef struct {
   uint8_t b[9];
 } QEMCY;  // ориг. 10 (+slot): b[0]=узел, b[1..8]=EMCY (см. GetEMCYData)
+
 typedef struct {
   uint8_t node, mode;
 } QNMT;  // ориг. 3 (+slot)
+
 typedef struct {
   uint16_t index;
   uint8_t sub;
 } QRSDO;  // ориг. 5 (+slot,pad); кадр: pad,idx16,sub
+
 typedef struct {
   uint8_t len;
   uint8_t d[9];
 } QWSDO;  // ориг. 10 (+slot)
+
 typedef struct {
   uint16_t cobid;
 } QRPDO;  // ориг. 3 (+slot)
+
 typedef struct {
   uint16_t cobid;
   uint8_t len;
   uint8_t d[8];
 } QXPDO;  // ориг. 12 (+slot)
+
 #pragma pack(pop)
 
 // [оригинал] массивы+BYTE-индексы по адресам:
@@ -91,16 +100,23 @@ class EventHub {
 
   // Вызвать ISR группы, если её очередь непуста (порядок — в Protocol::tick).
   template <typename T>
-  void fireIsr(int group, const Queue<T, 256> &q) {
-    if (!q.isEmpty() && isr[group] != NULL)
-      isr[group]();
+  void fireIsr(ISR group, const Queue<T, 256> &q) {
+    uint8_t index = static_cast<uint8_t>(group);
+
+    if (!q.isEmpty() && isr[index] != NULL) {
+      isr[index]();
+    }
   }
+
+  bool haveIsr(ISR group);
+
+  void setIsr(ISR group, CPM_ISR func);
 
   EVT_REC evt[10];               // @0x180014C90[24+8]: 0..2 — события 0x40..0x42,
                                  // 9 — квирк-запись BootUp (ориг. слот*3+9);
                                  // [особенность оригинала] индексируется до 9 —
                                  // в оригинале выходило за [8][3]
-  CPM_ISR isr[ISR_GROUP_COUNT];  // @0x180014AD0[7][8]
+  CPM_ISR isr[static_cast<uint8_t>(ISR::GROUP_COUNT)];  // @0x180014AD0[7][8]
 
   Queue<QBOOT, 256> qBoot;  // очереди событий — СВОИ у каждого контекста
   Queue<QEMCY, 256> qEmcy;  // (в оригинале были общими на все слоты)

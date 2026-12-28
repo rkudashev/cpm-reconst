@@ -1,0 +1,470 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/26.0.15 Chrome/132.0.6834.196 Electron/34.2.0 Safari/537.36" version="26.0.15">
+  <diagram id="i7565cpm-class-diagram" name="I7565CPM Class Diagram">
+    <mxGraphModel dx="690" dy="462" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2000" pageHeight="1500" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;b&gt;I7565CPM_reconstructed — Диаграмма классов&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=18;" parent="1" vertex="1">
+          <mxGeometry x="1030" y="2" width="420" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="mod_api" value="&lt;b&gt;I7565CPM.cpp — контекст, экспортируемый C-API, EDS-конфигуратор&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Собственных классов нет: struct CPM_CTX, 78 экспортов I7565CPM_*&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;(extern &quot;C&quot;, CALLBACK) и static-функции.&lt;/font&gt;&lt;br&gt;&amp;nbsp;&lt;br&gt;&lt;b&gt;§1 Контекст мастера&lt;/b&gt;&lt;br&gt;static CtxCreate(): CPM_CTX*&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— make_unique&amp;lt;CPM_CTX&amp;gt;&lt;/font&gt;&lt;br&gt;static CtxDestroy(ctx)&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— stopRx, killThread, com.close, delete&lt;/font&gt;&lt;br&gt;static CheckMaster(ctx, pNode): uint16_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— nodeId != 0xFF&lt;/font&gt;&lt;br&gt;static CtxReady(ctx, pNode): bool&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— порт привязан &amp;amp;&amp;amp; мастер init&lt;/font&gt;&lt;br&gt;&amp;nbsp;&lt;br&gt;&lt;b&gt;§3 Экспортируемые функции (прототипы — I7565CPM.h)&lt;/b&gt;&lt;br&gt;CreateContext / DestroyContext / GetVersion / SetFunctionTimeout&lt;br&gt;InitMaster / ShutdownMaster / GetCANStatus / MasterSendBootupMsg&lt;br&gt;SetMasterMode / GetMasterMode / GetFirmwareVersion&lt;br&gt;AddNode / RemoveNode / RemoveAndResetNode / DelayAndResponseTimeout&lt;br&gt;ScanNode / GetNodeList&lt;br&gt;NMTChangeState / NMTGetState / NMTGuarding / NMTHeartbeat&lt;br&gt;SDOReadData / SDOReadFile / SDOWriteData / SDOAbortTransmit&lt;br&gt;PDOWrite(_Fast) / PDORemote(_Fast) / SetPDORemotePolling&lt;br&gt;GetPDOLastData / GetMultiPDOData / GetPDOMapInfo&lt;br&gt;GetRxPDOID / GetTxPDOID / InstallPDO / RemovePDO / ChangePDOID /&lt;br&gt;DynamicPDO / InstallPDO_List / RemovePDO_List / PDOUseEntry /&lt;br&gt;PDOTxType / PDOEventTimer / PDOInhibitTime&lt;br&gt;ChangeSYNCID / SetSYNC_List / GetSYNCID / SendSYNCMsg /&lt;br&gt;GetCyclicSYNCInfo&lt;br&gt;ChangeEMCYID / SetEMCY_List / GetEMCYID / ReadLastEMCY / EDS_Load&lt;br&gt;&amp;nbsp;&lt;br&gt;&lt;b&gt;§4 События и ISR&lt;/b&gt;&lt;br&gt;Install/Remove{BootUp,EMCY,NMTErr,ReadSDO,WriteSDO,RxPDO,&lt;br&gt;RemotePDO}ISR — 7 групп&lt;br&gt;GetBootUpNodeAfterAdd / GetEMCYData / GetNMTError&lt;br&gt;GetMasterReadSDOEvent / GetMasterWriteSDOEvent&lt;br&gt;GetMasterRemotePDOEvent / GetMasterRxPDOEvent&lt;br&gt;ResponseMasterSDO / ResponseMasterPDO&lt;br&gt;static InstallIsr(ctx, group, fn: CPM_ISR, slaveOnly): uint16_t&lt;br&gt;static RemoveIsr(ctx, group, slaveOnly): uint16_t&lt;br&gt;&amp;nbsp;&lt;br&gt;&lt;b&gt;Static-хелперы экспортов&lt;/b&gt;&lt;br&gt;RemoveNodeImpl / GetPdoIdList / ParseSdoWriteAck / UnpackMultiPdo&lt;br&gt;&amp;nbsp;&lt;br&gt;&lt;b&gt;§5 EDS-конфигуратор (тело I7565CPM_EDS_Load)&lt;/b&gt;&lt;br&gt;static EdsInstallPdo(ctx, node, baseIdx, pdoNo, rxTx, eds): int&lt;br&gt;static ConfigureFromEDS(ctx): uint16_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— AddNode → [1005] → [1014]&lt;/font&gt;&lt;br&gt;static EdsThreadProc(param: void*): uint32_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— тело eds.thread&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=4;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="380" height="540" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_consts" value="&amp;lt;&amp;lt;enum · functions&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;Константы и хелперы&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ProtocolDefs.hpp / ProtocolDefs.cpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="40" y="680" width="350" height="277" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_consts_r0" value="FRAME_MARK = 0x3A&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;«:» — начало кадра&lt;/font&gt;&lt;br&gt;CANCEL_TAG = 0x60&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;кадр отмены&lt;/font&gt;&lt;br&gt;SEG_NEXT_TAG = 0x22&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;следующий сегмент SDO&lt;/font&gt;&lt;br&gt;KEEPALIVE_TAG = 0x40&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;keep-alive&lt;/font&gt;&lt;br&gt;SHUTDOWN_TAG = 0x03&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;выключение&lt;/font&gt;&lt;br&gt;DEV_OK = 0x00&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;успех&lt;/font&gt;&lt;br&gt;DEV_PROCESSING = 0x28&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;«(» — выполняется&lt;/font&gt;&lt;br&gt;DEV_EMPTY = 0xFF&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;запись пуста&lt;/font&gt;&lt;br&gt;REC_FREE = 0, REC_PENDING = 1&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;flag записи (REQ_REC / EVT_REC)&lt;/font&gt;&lt;br&gt;REC_BUF_MAX = 0x400&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;порог буфера записи (свыше — .seg-файл)&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="enum_consts">
+          <mxGeometry y="49" width="350" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_consts_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="enum_consts">
+          <mxGeometry y="177" width="350" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_consts_r1" value="isPdoClass(cmd: uint16_t): bool&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;1..0x2A&lt;/font&gt;&lt;br&gt;isSdoChannel(cmd: uint16_t): bool&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;0x30..0x3A&lt;/font&gt;&lt;br&gt;put_le16(p, off, v: uint16_t): void&lt;br&gt;put_le32(p, off, v: uint32_t): void&lt;br&gt;get_le16(p, off): uint16_t&lt;br&gt;get_le32(p, off): uint32_t&lt;br&gt;WaitMode::WaitMode(b) / operator uint8_t()" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="enum_consts">
+          <mxGeometry y="185" width="350" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="mod_hdr" value="&lt;b&gt;I7565CPM.h / I7565CPM.def — публичный C-API&lt;/b&gt;&lt;br&gt;typedef struct CPM_CTX CPM_CTX&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— непрозрачный контекст&lt;/font&gt;&lt;br&gt;78 прототипов I7565CPM_API (extern &quot;C&quot;, CALLBACK);&lt;br&gt;I7565CPM.def — ординалы 1..76; коды возврата CPM_* (0..51)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=4;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="40" y="997" width="310" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mod_eds" value="&lt;b&gt;Eds.cpp — парсер EDS-файла и реализация EdsRunner&lt;/b&gt;&lt;br&gt;EdsInit(evt: EDS_FILE*, path: const char*): void&lt;br&gt;EdsLoadFile(evt: EDS_FILE*): void&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;— файл в память&lt;/font&gt;&lt;br&gt;EdsGetValue(evt, section, key, out: char*): uint16_t&lt;br&gt;EdsParseValue(evt, s: const char*, out: uint32_t*): uint16_t&lt;br&gt;EdsRunner::EdsRunner() / EdsRunner::killThread()&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Единственный клиент — ConfigureFromEDS / EdsInstallPdo (§5).&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=4;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1097" width="320" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="st_eds_file" value="&amp;lt;&amp;lt;struct&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;EDS_FILE&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Eds.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="40" y="1233" width="310" height="142" as="geometry" />
+        </mxCell>
+        <mxCell id="st_eds_file_r0" value="+ path[0x100]: char&lt;br&gt;+ data: char*&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;содержимое файла (malloc)&lt;/font&gt;&lt;br&gt;+ size: uint32_t&lt;br&gt;+ nodeId: uint32_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;для подстановки $NODEID&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_eds_file">
+          <mxGeometry y="49" width="310" height="61" as="geometry" />
+        </mxCell>
+        <mxCell id="st_eds_file_r1" value="&lt;font color=&quot;#666666&quot;&gt;Локальная переменная ConfigureFromEDS (I7565CPM.cpp §5);&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;заполняется EdsInit / EdsLoadFile.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="st_eds_file">
+          <mxGeometry y="110" width="310" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport" value="&lt;b&gt;ComPort&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ComPort.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="500" y="80" width="290" height="211" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport_r0" value="- impl: Impl*" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_comport">
+          <mxGeometry y="36" width="290" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_comport">
+          <mxGeometry y="57" width="290" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport_r1" value="+ ComPort() / ~ComPort()&lt;br&gt;+ ComPort(const ComPort&amp;amp;) = delete&lt;br&gt;+ operator=(const ComPort&amp;amp;) = delete&lt;br&gt;+ port() const: uint8_t&lt;br&gt;+ open(port: uint8_t, baudRate: uint32_t): uint16_t&lt;br&gt;+ close(): void&lt;br&gt;+ write(len: uint16_t, buf: const void*): uint16_t&lt;br&gt;+ read(len: uint16_t*, buf: void*): uint16_t" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_comport">
+          <mxGeometry y="65" width="290" height="114" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport_r2" value="&lt;font color=&quot;#666666&quot;&gt;Пассивный транспорт: не знает ни потоков, ни протокола;&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;InitMaster открывает порт всегда на 921600 бод.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_comport">
+          <mxGeometry y="179" width="290" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport_impl" value="&lt;b&gt;ComPort::Impl&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;platform/win/ComPort.cpp | platform/linux/ComPort.cpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f5f5f5;strokeColor=#666666;" parent="1" vertex="1">
+          <mxGeometry x="500" y="350" width="290" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_comport_impl_r0" value="Windows:  portNo: uint8_t, hCom: HANDLE&lt;br&gt;Linux:    portNo: uint8_t, fd: int (termios)" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_comport_impl">
+          <mxGeometry y="36" width="290" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="fn_frame" value="&amp;lt;&amp;lt;functions&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;Кодек кадра&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Protocol.hpp / Protocol.cpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="500" y="441" width="350" height="201" as="geometry" />
+        </mxCell>
+        <mxCell id="fn_frame_r0" value="buildFrameData(tx, cmd: uint8_t, id: uint16_t, idBytes: int,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;params: const uint8_t*, nParams: uint16_t,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;data: const uint8_t*, dataLen: uint16_t): uint16_t&lt;br&gt;buildFrame(tx, cmd, id, idBytes, params, nParams): uint16_t" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="fn_frame">
+          <mxGeometry y="49" width="350" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="fn_frame_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="fn_frame">
+          <mxGeometry y="105" width="350" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="fn_frame_r1" value="struct Frame { p: const uint8_t*; len: uint16_t;&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;u8(off), u16le(off), u32le(off), field(off), rest(hdr) }" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="fn_frame">
+          <mxGeometry y="113" width="350" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="fn_frame_r2" value="&lt;font color=&quot;#666666&quot;&gt;Собирают кадр {»:«, LEN, cmd, id[idBytes], params, data}; их зовут&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;экспорты I7565CPM.cpp и Protocol::cmdVoidTx / cmdData. Frame (файл-&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;локальный) — доступ к полям полезной нагрузки принятого кадра&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;по имени (Protocol::onFrame / onSdoReadSegment).&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="fn_frame">
+          <mxGeometry y="145" width="350" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_sys" value="&amp;lt;&amp;lt;utility&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;Sys&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Sys.hpp · platform/win|linux/Sys.cpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+          <mxGeometry x="500" y="682" width="330" height="179" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_sys_r0" value="+ Sys() = delete&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;только статические методы&lt;/font&gt;&lt;br&gt;+ MsSleep(ms: uint32_t): void {static}&lt;br&gt;+ TickMs(): uint32_t {static}&lt;br&gt;+ OpenFile(path, mode): FILE* {static}&lt;br&gt;+ WideToMbs(dst, cap, src: const wchar_t*): size_t {static}" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_sys">
+          <mxGeometry y="49" width="330" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_sys_r1" value="&lt;font color=&quot;#666666&quot;&gt;Время (Sleep/GetTickCount ↔ nanosleep/CLOCK_MONOTONIC)&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;и CRT-шимы fopen_s / wcstombs_s; единственная платформенная&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;зависимость ядра. Клиенты: I7565CPM.cpp (MsSleep, TickMs,&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;WideToMbs), Protocol.cpp (TickMs, MsSleep), Eds.cpp (OpenFile).&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_sys">
+          <mxGeometry y="123" width="330" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_cpmcmd" value="&amp;lt;&amp;lt;enum&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;CpmCmd : uint8_t&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ProtocolDefs.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" parent="1" vertex="1">
+          <mxGeometry x="500" y="901" width="440" height="377" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_cpmcmd_r0" value="CMD_INIT_MASTER = 0x02, CMD_SHUTDOWN = 0x03&lt;br&gt;CMD_GET_FIRMWARE_VER = 0x05&lt;br&gt;CMD_SET_MASTER_MODE = 0x06, CMD_GET_MASTER_MODE = 0x07&lt;br&gt;CMD_SCAN_NODE = 0x08, CMD_GET_NODE_LIST = 0x09&lt;br&gt;CMD_ADD_NODE = 0x0A, CMD_REMOVE_NODE = 0x0B&lt;br&gt;CMD_NMT_GUARDING / HEARTBEAT / CHANGE_STATE / GET_STATE = 0x0C..0x0F&lt;br&gt;CMD_SDO_READ / CMD_SDO_WRITE / CMD_SDO_ABORT = 0x10..0x12&lt;br&gt;CMD_INSTALL_PDO = 0x13, CMD_REMOVE_PDO = 0x14&lt;br&gt;CMD_GET_RX_PDO_ID = 0x15, CMD_GET_TX_PDO_ID = 0x16&lt;br&gt;CMD_CHANGE_SYNC_ID / CMD_CHANGE_EMCY_ID / CMD_GET_SYNC_ID /&lt;br&gt;CMD_GET_EMCY_ID / CMD_READ_LAST_EMCY = 0x17..0x1B&lt;br&gt;CMD_INSTALL_PDO_LIST / CMD_REMOVE_PDO_LIST / CMD_SET_SYNC_LIST /&lt;br&gt;CMD_SET_EMCY_LIST / CMD_GET_CYCLIC_SYNC = 0x1C..0x20&lt;br&gt;CMD_SET_PDO_POLLING = 0x23, CMD_GET_MULTI_PDO = 0x24&lt;br&gt;CMD_GET_CAN_STATUS = 0x27&lt;br&gt;CMD_REMOVE_RESET_NODE = 0x29, CMD_DELAY_RESP_TIMEOUT = 0x2A&lt;br&gt;CMD_PDO_WRITE / CMD_PDO_REMOTE / CMD_CHANGE_PDO_ID = 0x30..0x32&lt;br&gt;CMD_DYNAMIC_PDO = 0x33&lt;br&gt;CMD_PDO_USE_ENTRY / CMD_PDO_TX_TYPE / CMD_PDO_EVENT_TIMER = 0x34..0x36&lt;br&gt;CMD_GET_PDO_MAP_INFO = 0x37, CMD_GET_PDO_LAST_DATA = 0x38&lt;br&gt;CMD_SEND_SYNC_MSG = 0x39, CMD_PDO_INHIBIT_TIME = 0x3A&lt;br&gt;CMD_MASTER_EVENT = 0x40, CMD_RESP_MASTER_SDO = 0x41&lt;br&gt;CMD_RESP_MASTER_PDO = 0x42, CMD_MASTER_BOOTUP = 0x49" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="enum_cpmcmd">
+          <mxGeometry y="49" width="440" height="284" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_cpmcmd_r1" value="&lt;font color=&quot;#666666&quot;&gt;Классы команд (первый байт полезной нагрузки): 1..0x2A —&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;node-ориентированные (ReqTable::pdo), 0x30..0x3A — по COB-ID&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;(ReqTable::sdo), 0x40+ — события и ответы slave-режима.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="enum_cpmcmd">
+          <mxGeometry y="333" width="440" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="st_waitmode" value="&amp;lt;&amp;lt;struct&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;WaitMode&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ProtocolDefs.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" parent="1" vertex="1">
+          <mxGeometry x="500" y="1318" width="280" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="st_waitmode_r0" value="+ v: uint8_t" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_waitmode">
+          <mxGeometry y="49" width="280" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="st_waitmode_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="st_waitmode">
+          <mxGeometry y="70" width="280" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="st_waitmode_r1" value="+ WaitMode(b: uint8_t = 0)&lt;br&gt;+ operator uint8_t() const" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_waitmode">
+          <mxGeometry y="78" width="280" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="st_waitmode_r2" value="&lt;font color=&quot;#666666&quot;&gt;Режим ожидания (BlockMode экспортов): 0 — non-block,&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;1 — block; неявно преобразуется из BYTE и обратно.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="st_waitmode">
+          <mxGeometry y="112" width="280" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_evtmask" value="&amp;lt;&amp;lt;enum&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;EvtMask : uint8_t&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ProtocolDefs.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" parent="1" vertex="1">
+          <mxGeometry x="500" y="1502" width="320" height="181" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_evtmask_r0" value="EVTM_BOOTUP = 0x40&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qBoot / ISR_BOOTUP&lt;/font&gt;&lt;br&gt;EVTM_EMCY = 0x20&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qEmcy / ISR_EMCY&lt;/font&gt;&lt;br&gt;EVTM_NMTERR = 0x10&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qNmt / ISR_NMTERR&lt;/font&gt;&lt;br&gt;EVTM_READSDO = 0x08&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qRsdo / ISR_READSDO&lt;/font&gt;&lt;br&gt;EVTM_WRITESDO = 0x04&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qWsdo / ISR_WRITESDO&lt;/font&gt;&lt;br&gt;EVTM_REMOTEPDO = 0x02&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qRpdo / ISR_REMOTEPDO&lt;/font&gt;&lt;br&gt;EVTM_RXPDO = 0x01&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;→ qXpdo / ISR_RXPDO&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="enum_evtmask">
+          <mxGeometry y="49" width="320" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_evtmask_r1" value="&lt;font color=&quot;#666666&quot;&gt;Битовая маска в кадре CMD_MASTER_EVENT (p[3]);&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;каждому биту — своя очередь EventHub и ISR-группа.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="enum_evtmask">
+          <mxGeometry y="149" width="320" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_cpm_ctx" value="&amp;lt;&amp;lt;struct&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;CPM_CTX&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;I7565CPM.cpp §1&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+          <mxGeometry x="1000" y="80" width="280" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_cpm_ctx_r0" value="+ com: ComPort&lt;br&gt;+ proto: Protocol&lt;br&gt;+ eds: EdsRunner" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_cpm_ctx">
+          <mxGeometry y="49" width="280" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_cpm_ctx_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_cpm_ctx">
+          <mxGeometry y="97" width="280" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_cpm_ctx_r1" value="+ CPM_CTX()&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;: proto(com)&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_cpm_ctx">
+          <mxGeometry y="105" width="280" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_cpm_ctx_r2" value="&lt;font color=&quot;#666666&quot;&gt;Один контекст = один открытый COM-порт со всем&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;состоянием мастера. Для пользователя библиотеки тип&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;непрозрачен (I7565CPM.h); создают и уничтожают его&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;только I7565CPM_CreateContext / DestroyContext.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_cpm_ctx">
+          <mxGeometry y="126" width="280" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread" value="&lt;b&gt;Thread&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Thread.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="1320" y="80" width="300" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread_r0" value="- impl: Impl*" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_thread">
+          <mxGeometry y="36" width="300" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_thread">
+          <mxGeometry y="57" width="300" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread_r1" value="+ Thread() / ~Thread()&lt;br&gt;+ idle() const: bool&lt;br&gt;+ start(fn: ThreadFn, param: void*): void&lt;br&gt;+ requestStop(): void&lt;br&gt;+ stopRequested() const: bool&lt;br&gt;+ kill(): void" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_thread">
+          <mxGeometry y="65" width="300" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread_r2" value="&lt;font color=&quot;#666666&quot;&gt;typedef uint32_t (*ThreadFn)(void*); копирование запрещено&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;(= delete); kill() = requestStop + join (кооперативно).&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Тела потоков: Protocol::runRx, ConfigureFromEDS.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_thread">
+          <mxGeometry y="152" width="300" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread_impl" value="&lt;b&gt;Thread::Impl&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Thread.cpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f5f5f5;strokeColor=#666666;" parent="1" vertex="1">
+          <mxGeometry x="1670" y="80" width="180" height="97" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_thread_impl_r0" value="+ t: std::thread&lt;br&gt;+ stop: std::atomic&amp;lt;bool&amp;gt;&lt;br&gt;+ fn: ThreadFn&lt;br&gt;+ param: void*" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_thread_impl">
+          <mxGeometry y="36" width="180" height="61" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eds_runner" value="&lt;b&gt;EdsRunner&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Eds.hpp · реализация в Eds.cpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+          <mxGeometry x="1890" y="80" width="310" height="182" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eds_runner_r0" value="+ param: EDS_PARAM&lt;br&gt;+ status: uint16_t&lt;br&gt;+ thread: Thread" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_eds_runner">
+          <mxGeometry y="36" width="310" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eds_runner_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_eds_runner">
+          <mxGeometry y="84" width="310" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eds_runner_r1" value="+ EdsRunner()&lt;br&gt;+ killThread(): void" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_eds_runner">
+          <mxGeometry y="92" width="310" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eds_runner_r2" value="&lt;font color=&quot;#666666&quot;&gt;status: 0 — готово, 0x28 «(» — выполняется, иначе код ошибки.&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Поток запускает I7565CPM_EDS_Load:&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;eds.thread.start(EdsThreadProc, ctx); block-режим зовёт&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;ConfigureFromEDS в текущем потоке.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_eds_runner">
+          <mxGeometry y="126" width="310" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="st_eds_param" value="&amp;lt;&amp;lt;struct&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;EDS_PARAM&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Eds.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="1890" y="302" width="260" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="st_eds_param_r0" value="+ path[0x100]: char&lt;br&gt;+ node: uint8_t&lt;br&gt;+ delay: uint16_t&lt;br&gt;+ timeout: uint16_t" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_eds_param">
+          <mxGeometry y="49" width="260" height="61" as="geometry" />
+        </mxCell>
+        <mxCell id="st_eds_param_r1" value="&lt;font color=&quot;#666666&quot;&gt;Заполняет I7565CPM_EDS_Load до запуска потока.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="st_eds_param">
+          <mxGeometry y="110" width="260" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="mod_plat" value="&lt;b&gt;platform/win/WinDll.cpp — точка входа DLL&lt;/b&gt;&lt;br&gt;DllMain: DLL_PROCESS_ATTACH — DisableThreadLibraryCalls,&lt;br&gt;timeBeginPeriod(1); PROCESS_DETACH (явная FreeLibrary) — timeEndPeriod(1).&lt;br&gt;&lt;b&gt;platform/linux/LinuxSo.cpp — точка загрузки .so&lt;/b&gt;&lt;br&gt;constructor I7565CPM_SoLoad / destructor I7565CPM_SoUnload — пустые." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=4;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1890" y="492" width="390" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="&lt;b&gt;Обозначения&lt;/b&gt;&lt;br&gt;◆ — владение (композиция)&lt;br&gt;→ сплошная — ссылка / вызов&lt;br&gt;→ пунктир — «использует» тип или функцию&lt;br&gt;&amp;nbsp;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Синий — классы ядра; зелёный — обёртки ОС (ComPort, Thread);&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;жёлтый — статическая утилита / шаблон; сиреневый — структуры данных;&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;красный — словарь протокола (ProtocolDefs.hpp, ISR-группы);&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;серый — платформенный pimpl (Impl); оранжевый — файлы без собственного класса.&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;spacingTop=4;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1890" y="604" width="420" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_protocol" value="&lt;b&gt;Protocol&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Protocol.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+          <mxGeometry x="1000" y="316" width="560" height="680" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_protocol_r0" value="+ nodeId: uint8_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;0xFF — мастер не инициализирован&lt;/font&gt;&lt;br&gt;+ funcTimeout: uint32_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;таймаут ожидания, мс (по умолчанию 1000)&lt;/font&gt;&lt;br&gt;+ hub: EventHub&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;события, ISR, очереди&lt;/font&gt;&lt;br&gt;- link: ComPort&amp;amp;&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;транспорт контекста (com)&lt;/font&gt;&lt;br&gt;- rx: Thread&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;поток приёма&lt;/font&gt;&lt;br&gt;- req: ReqTable&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;таблицы записей ожидания&lt;/font&gt;&lt;br&gt;- acc[512]: uint8_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;накопитель кадра&lt;/font&gt;&lt;br&gt;- accLen: uint16_t&lt;br&gt;- state: int&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;FRAMER_SCAN | FRAMER_GOT_MARK | FRAMER_PARTIAL&lt;/font&gt;&lt;br&gt;- rdFail: int&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;счётчик неудачных read()&lt;/font&gt;&lt;br&gt;- tick5: int&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;каждый 5-й тик — ISR + keepalive&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_protocol">
+          <mxGeometry y="36" width="560" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_protocol_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_protocol">
+          <mxGeometry y="176" width="560" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_protocol_r1" value="+ Protocol(link: ComPort&amp;amp;)&lt;br&gt;+ startRx(): void&lt;br&gt;+ stopRx(): void&lt;br&gt;+ rxActive() const: bool&lt;br&gt;+ checkResponse(cmd, id: uint16_t, pStatus: uint8_t*,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;pLen: uint32_t*, pData: uint8_t*): uint16_t&lt;br&gt;+ cancelRequest(cmd, id: uint16_t): uint16_t&lt;br&gt;+ waitResponse(cmd, id: uint16_t, block: WaitMode, pSt: uint8_t*,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;pLen: uint32_t*, buf: uint8_t*): uint16_t&lt;br&gt;+ sendMarked(frame: const uint8_t*, frameLen, cmd, recId: uint16_t,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;ignoreWriteErr: bool): uint16_t&lt;br&gt;+ cmdVoid(cmd: uint8_t, id: uint16_t, idBytes: int, params: const uint8_t*,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;nParams: uint16_t, block: WaitMode, ignoreWriteErr: bool,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;data: uint8_t* = NULL): uint16_t&lt;br&gt;+ cmdVoidTx(cmd: uint8_t, recId, txId: uint16_t, idBytes: int,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;params: const uint8_t*, nParams: uint16_t, block: WaitMode, ignoreWriteErr: bool,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;data: uint8_t* = NULL): uint16_t&lt;br&gt;+ cmdData(cmd: uint8_t, id: uint16_t, idBytes: int, params: const uint8_t*,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;nParams: uint16_t, block: WaitMode, ignoreWriteErr: bool,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;data: uint8_t*, pLen: uint32_t*, pSt: uint8_t*): uint16_t&lt;br&gt;+ waitAck(cmd: uint16_t): uint16_t&lt;br&gt;+ sendKeepAlive(): void&lt;br&gt;+ markPending(cmd, id: uint16_t): void&lt;br&gt;+ isPending(cmd, id: uint16_t) const: bool&lt;br&gt;+ resetNode(node: uint8_t): void&lt;br&gt;+ resetRequests(): void&lt;br&gt;- clearRec(r: RequestRecord*): void&lt;br&gt;- onFrame(flen: uint16_t, p: const uint8_t*): void&lt;br&gt;- onSdoReadSegment(flen: uint16_t, p: const uint8_t*,&lt;br&gt;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;&amp;nbsp;result: RequestRecord*): void&lt;br&gt;- rxEntry(p: void*): uint32_t {static}&lt;br&gt;- runRx(): void&lt;br&gt;- resetRx(): void&lt;br&gt;- assembleFrames(rbuf: const uint8_t*, n: uint16_t): void&lt;br&gt;- rxFailed(): void&lt;br&gt;- tick(): void" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_protocol">
+          <mxGeometry y="184" width="560" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_protocol_r2" value="&lt;font color=&quot;#666666&quot;&gt;Сборка кадров — не отдельный класс: автомат state / acc / accLen /&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;rdFail и assembleFrames живут здесь, в private. Поля nodeId,&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;funcTimeout и hub открыты — экспорты I7565CPM.cpp читают и пишут&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;их напрямую.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_protocol">
+          <mxGeometry y="624" width="560" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_reqtable" value="&lt;b&gt;ReqTable&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ReqTable.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+          <mxGeometry x="1000" y="1036" width="310" height="221" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_reqtable_r0" value="- pdoTable: std::vector&amp;lt;RequestRecord&amp;gt;&lt;br&gt;- sdoTable: std::vector&amp;lt;RequestRecord&amp;gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_reqtable">
+          <mxGeometry y="36" width="310" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_reqtable_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_reqtable">
+          <mxGeometry y="70" width="310" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_reqtable_r1" value="+ ReqTable() / ~ReqTable()&lt;br&gt;+ pdo(cmd: uint16_t, id: uint16_t): RequestRecord*&lt;br&gt;+ sdo(cmd: uint16_t, id: uint16_t): RequestRecord*&lt;br&gt;+ isPending(cmd, id: uint16_t) const: bool&lt;br&gt;+ resetNode(node: uint8_t): void&lt;br&gt;+ resetAll(): void" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_reqtable">
+          <mxGeometry y="78" width="310" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_reqtable_r2" value="&lt;font color=&quot;#666666&quot;&gt;pdoTable — 9600 записей (PDO_REC_COUNT = 0x4B×128),&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;индекс cmd*128 + id; sdoTable — 22 517 (SDO_REC_COUNT =&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;11×2047), индекс 2047*(cmd−0x30) + id.&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Единственный клиент — Protocol (поле req).&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_reqtable">
+          <mxGeometry y="165" width="310" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eventhub" value="&lt;b&gt;EventHub&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;EventHub.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=36;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+          <mxGeometry x="1430" y="1036" width="340" height="288" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eventhub_r0" value="+ evt[10]: EVT_REC&lt;br&gt;+ isr[7]: CPM_ISR&lt;br&gt;+ qBoot: Queue&amp;lt;QBOOT, 256&amp;gt;&lt;br&gt;+ qEmcy: Queue&amp;lt;QEMCY, 256&amp;gt;&lt;br&gt;+ qNmt: Queue&amp;lt;QNMT, 256&amp;gt;&lt;br&gt;+ qRsdo: Queue&amp;lt;QRSDO, 256&amp;gt;&lt;br&gt;+ qWsdo: Queue&amp;lt;QWSDO, 256&amp;gt;&lt;br&gt;+ qRpdo: Queue&amp;lt;QRPDO, 256&amp;gt;&lt;br&gt;+ qXpdo: Queue&amp;lt;QXPDO, 256&amp;gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_eventhub">
+          <mxGeometry y="36" width="340" height="127" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eventhub_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_eventhub">
+          <mxGeometry y="163" width="340" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eventhub_r1" value="+ EventHub()&lt;br&gt;+ resetForShutdown(): void&lt;br&gt;+ fire(mask: uint8_t, p: const uint8_t*): void&lt;br&gt;+ fireIsr&amp;lt;T&amp;gt;(group: int, q: const Queue&amp;lt;T, 256&amp;gt;&amp;amp;): void {template}" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_eventhub">
+          <mxGeometry y="171" width="340" height="61" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_eventhub_r2" value="&lt;font color=&quot;#666666&quot;&gt;Состояние открыто: Protocol::onFrame / checkResponse пишут&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;evt[], Protocol::tick вызывает fireIsr по 7 очередям;&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;экспорты I7565CPM.cpp ставят ISR (hub.isr[ISR_*]) и&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;вынимают события (hub.qXxx.pop()).&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_eventhub">
+          <mxGeometry y="232" width="340" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="st_evtrec" value="&amp;lt;&amp;lt;struct&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;EVT_REC&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;EventHub.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="1830" y="1036" width="250" height="167" as="geometry" />
+        </mxCell>
+        <mxCell id="st_evtrec_r0" value="+ flag: uint32_t&lt;br&gt;+ t0: uint32_t&lt;br&gt;+ status: uint8_t&lt;br&gt;+ data: uint8_t&lt;br&gt;+ unused[2]: uint8_t" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_evtrec">
+          <mxGeometry y="49" width="250" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="st_evtrec_r1" value="&lt;font color=&quot;#666666&quot;&gt;typedef struct, #pragma pack(1), 12 байт;&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;методов нет. evt[0..2] — события 0x40..0x42,&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;evt[9] — квирк-запись BootUp.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="st_evtrec">
+          <mxGeometry y="123" width="250" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_isr" value="&amp;lt;&amp;lt;typedef · enum&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;CPM_ISR · ISR_*&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;EventHub.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="2120" y="1036" width="230" height="208" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_isr_r0" value="typedef void (*CPM_ISR)(void);&lt;br&gt;ISR_REMOTEPDO = 0&lt;br&gt;ISR_RXPDO = 1&lt;br&gt;ISR_WRITESDO = 2&lt;br&gt;ISR_READSDO = 3&lt;br&gt;ISR_NMTERR = 4&lt;br&gt;ISR_EMCY = 5&lt;br&gt;ISR_BOOTUP = 6&lt;br&gt;ISR_GROUP_COUNT = 7" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="enum_isr">
+          <mxGeometry y="49" width="230" height="127" as="geometry" />
+        </mxCell>
+        <mxCell id="enum_isr_r1" value="&lt;font color=&quot;#666666&quot;&gt;Тип элементов isr[7] и номера групп;&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;Protocol::tick обходит группы 6 → 0.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="enum_isr">
+          <mxGeometry y="176" width="230" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="st_reqrec" value="&amp;lt;&amp;lt;struct&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;RequestRecord&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;ReqTable.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="1000" y="1318" width="380" height="184" as="geometry" />
+        </mxCell>
+        <mxCell id="st_reqrec_r0" value="+ flag: uint32_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;REC_FREE = 0 | REC_PENDING = 1&lt;/font&gt;&lt;br&gt;+ t0: uint32_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;Sys::TickMs() в момент markPending&lt;/font&gt;&lt;br&gt;+ status: uint8_t&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;DEV_EMPTY | DEV_PROCESSING | статус устройства&lt;/font&gt;&lt;br&gt;+ buf: std::vector&amp;lt;uint8_t&amp;gt;&amp;nbsp;&amp;nbsp;&lt;font color=&quot;#666666&quot;&gt;данные ответа, &amp;lt; REC_BUF_MAX&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_reqrec">
+          <mxGeometry y="49" width="380" height="61" as="geometry" />
+        </mxCell>
+        <mxCell id="st_reqrec_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="st_reqrec">
+          <mxGeometry y="110" width="380" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="st_reqrec_r1" value="+ RequestRecord()&lt;br&gt;+ reset(): void" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_reqrec">
+          <mxGeometry y="118" width="380" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="st_reqrec_r2" value="&lt;font color=&quot;#666666&quot;&gt;Поля открыты: Protocol (markPending / onFrame /&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;checkResponse / cancelRequest) работает с записью напрямую.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="st_reqrec">
+          <mxGeometry y="152" width="380" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_queue" value="&amp;lt;&amp;lt;template&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;Queue&amp;lt;T, N&amp;gt;&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;Queue.hpp&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+          <mxGeometry x="1430" y="1364" width="270" height="223" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_queue_r0" value="- data[N]: T&lt;br&gt;- head: size_t&lt;br&gt;- tail: size_t" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_queue">
+          <mxGeometry y="49" width="270" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_queue_d" style="line;strokeWidth=1;fillColor=none;align=left;verticalAlign=middle;spacingTop=-1;spacingLeft=3;spacingRight=3;rotatable=0;labelPosition=right;points=[];strokeColor=inherit;" vertex="1" parent="cls_queue">
+          <mxGeometry y="97" width="270" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_queue_r1" value="+ Queue()&lt;br&gt;+ push(value: T): void&lt;br&gt;+ pop(): T&lt;br&gt;+ isEmpty() const: bool&lt;br&gt;+ clear(): void" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="cls_queue">
+          <mxGeometry y="105" width="270" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="cls_queue_r2" value="&lt;font color=&quot;#666666&quot;&gt;Кольцевой FIFO семантики оригинала: при&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;переполнении вытесняется старейший&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;(tail следует за head); пусто — head == tail.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="cls_queue">
+          <mxGeometry y="179" width="270" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="st_qpayloads" value="&amp;lt;&amp;lt;structs&amp;gt;&amp;gt;&lt;br&gt;&lt;b&gt;QBOOT … QXPDO&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 10px&quot;&gt;EventHub.hpp · #pragma pack(1)&lt;/font&gt;" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=49;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="1760" y="1364" width="300" height="193" as="geometry" />
+        </mxCell>
+        <mxCell id="st_qpayloads_r0" value="QBOOT { node: uint8_t }&lt;br&gt;QEMCY { b[9]: uint8_t }&lt;br&gt;QNMT { node, mode: uint8_t }&lt;br&gt;QRSDO { index: uint16_t, sub: uint8_t }&lt;br&gt;QWSDO { len: uint8_t, d[9]: uint8_t }&lt;br&gt;QRPDO { cobid: uint16_t }&lt;br&gt;QXPDO { cobid: uint16_t, len: uint8_t, d[8]: uint8_t }" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=11;" vertex="1" parent="st_qpayloads">
+          <mxGeometry y="49" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="st_qpayloads_r1" value="&lt;font color=&quot;#666666&quot;&gt;Элементы очередей EventHub; их вынимают&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;геттеры GetBootUpNodeAfterAdd, GetEMCYData,&lt;/font&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;GetNMTError, GetMaster*Event.&lt;/font&gt;" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=6;spacingRight=6;overflow=hidden;rotatable=0;whiteSpace=wrap;html=1;fontSize=10;" vertex="1" parent="st_qpayloads">
+          <mxGeometry y="149" width="300" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ctx_com" value="com (1)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.4313;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_cpm_ctx" target="cls_comport">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ctx_proto" value="proto (1)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_cpm_ctx_r2" target="cls_protocol">
+          <mxGeometry x="-0.0053" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ctx_eds" value="eds (1)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.75;exitY=0;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_cpm_ctx" target="cls_eds_runner">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="1210" y="54" />
+              <mxPoint x="1967.5" y="54" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_api_ctx" value="ctx-&amp;gt;com / ctx-&amp;gt;proto / ctx-&amp;gt;proto.hub / ctx-&amp;gt;eds" style="endArrow=open;endSize=10;html=1;rounded=0;exitX=0.75;exitY=0;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_api" target="cls_cpm_ctx">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="325" y="60" />
+              <mxPoint x="1070" y="60" />
+            </Array>
+            <mxPoint x="321.99800000000005" y="72" as="sourcePoint" />
+            <mxPoint x="1084" y="72" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_api_eds" value="I7565CPM_EDS_Load: eds.param / status / thread.start(EdsThreadProc, ctx)" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_api" target="cls_eds_runner">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="230" y="40" />
+              <mxPoint x="2122.5" y="40" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_api_consts" value="CMD_* · FRAME_MARK · *_TAG · DEV_* · le-хелперы" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_api" target="enum_consts">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_api_edsparse" value="§5 EDS-конфиг." style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0.9605;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.35;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_api" target="mod_eds">
+          <mxGeometry x="-0.1" relative="1" as="geometry">
+            <mxPoint x="30" as="offset" />
+            <Array as="points">
+              <mxPoint x="405" y="1130.6" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_edsparse_file" value="EDS_FILE*" style="endArrow=open;endSize=10;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5161;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_eds" target="st_eds_file">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_edsparse_sys" value="Sys::OpenFile" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=1;exitY=0.7;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_eds" target="cls_sys">
+          <mxGeometry x="-0.2" relative="1" as="geometry">
+            <mxPoint x="-8" as="offset" />
+            <Array as="points">
+              <mxPoint x="450" y="1164.2" />
+              <mxPoint x="450" y="887" />
+              <mxPoint x="665" y="887" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_api_frame" value="buildFrame" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=1;exitY=0.8546;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="mod_api" target="fn_frame">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_api_sys" value="«use»" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" target="cls_sys">
+          <mxGeometry x="0.2" relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="480" y="596" />
+              <mxPoint x="480" y="771.5" />
+            </Array>
+            <mxPoint x="420" y="596" as="sourcePoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_com_impl" value="impl" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_comport_r2" target="cls_comport_impl">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_thr_impl" value="impl" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=1;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_thread_r1" target="cls_thread_impl_r0">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_eds_param" value="param" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.4769;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_eds_runner" target="st_eds_param">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_eds_thread" value="thread (1)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_eds_runner_r2" target="cls_thread_r2">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_com" value="link (ref)" style="endArrow=open;endSize=10;html=1;rounded=0;exitX=0;exitY=0.0588;exitDx=0;exitDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;entryX=0.75;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1">
+          <mxGeometry x="0.1" relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="985.5" y="367" />
+              <mxPoint x="985.5" y="320" />
+              <mxPoint x="718.5" y="320" />
+            </Array>
+            <mxPoint x="1000.5" y="366.9839999999998" as="sourcePoint" />
+            <mxPoint x="718" y="291" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_thread" value="rx (1) — start(rxEntry, this)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_protocol_r0" target="cls_thread_r2">
+          <mxGeometry x="0.4167" y="4" relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="1600" y="386" />
+              <mxPoint x="1600" y="296" />
+              <mxPoint x="1470" y="296" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_frame" value="«use»" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0;exitY=0.3316;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_protocol" target="fn_frame">
+          <mxGeometry x="0.1" relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="985" y="541.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_sys" value="«use»" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0;exitY=0.6699;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_protocol" target="cls_sys">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_cpmcmd" value="«use»" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0;exitY=0.9118;exitDx=0;exitDy=0;entryX=1;entryY=0.0928;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_protocol" target="enum_cpmcmd">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_req" value="req (1)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.2768;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_protocol" target="cls_reqtable">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_proto_hub" value="hub (1)" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.85;exitY=1;exitDx=0;exitDy=0;entryX=0.1353;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_protocol" target="cls_eventhub">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_req_rec" value="pdoTable[9600] / sdoTable[22 517]" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.406;entryY=-0.004;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;entryPerimeter=0;" edge="1" parent="1" source="cls_reqtable_r2" target="st_reqrec">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_hub_evt" value="evt[10]" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.5174;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_eventhub" target="st_evtrec">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_hub_isr" value="isr[7]" style="endArrow=open;endSize=10;dashed=1;html=1;rounded=0;exitX=0.969;exitY=-0.001;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;exitPerimeter=0;" edge="1" parent="1" source="cls_eventhub" target="enum_isr">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="1759.8" y="1014" />
+              <mxPoint x="2235" y="1014" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_hub_queue" value="7 × Queue&amp;lt;Q*, 256&amp;gt;" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.6296;entryY=0;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_eventhub" target="cls_queue">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_queue_items" value="T" style="endArrow=diamondThin;endFill=1;endSize=12;html=1;rounded=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5777;entryDx=0;entryDy=0;strokeWidth=1;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cls_queue" target="st_qpayloads">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

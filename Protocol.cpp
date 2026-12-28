@@ -262,13 +262,13 @@ void Protocol::tick(void) {
   tick5++;
 
   if (tick5 >= 5) {
-    hub.fireIsr(ISR_BOOTUP, hub.qBoot);
-    hub.fireIsr(ISR_EMCY, hub.qEmcy);
-    hub.fireIsr(ISR_NMTERR, hub.qNmt);
-    hub.fireIsr(ISR_READSDO, hub.qRsdo);
-    hub.fireIsr(ISR_WRITESDO, hub.qWsdo);
-    hub.fireIsr(ISR_REMOTEPDO, hub.qRpdo);
-    hub.fireIsr(ISR_RXPDO, hub.qXpdo);
+    hub.fireIsr(ISR::BOOT_UP,   hub.qBoot);
+    hub.fireIsr(ISR::EMCY,      hub.qEmcy);
+    hub.fireIsr(ISR::NMT_ERR,   hub.qNmt);
+    hub.fireIsr(ISR::READ_SDO,  hub.qRsdo);
+    hub.fireIsr(ISR::WRITE_SDO, hub.qWsdo);
+    hub.fireIsr(ISR::REMOTE_PDO, hub.qRpdo);
+    hub.fireIsr(ISR::RX_PDO,    hub.qXpdo);
 
     sendKeepAlive();
 

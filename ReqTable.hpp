@@ -46,7 +46,7 @@ struct RequestRecord {
   uint32_t flag;
   uint32_t t0;   // GetTickCount() момента отправки
   uint8_t status;
-  std::vector<uint8_t> buf;  // буфер данных (malloc), < REC_BUF_MAX
+  std::vector<uint8_t> buf;  // буфер данных < REC_BUF_MAX
 
   RequestRecord() {
     reset();
@@ -81,8 +81,8 @@ inline constexpr int SDO_REC_COUNT = 11 * 2047;   // каналы 0x30..0x3A × 
 // класса — поведение сохранено как есть.
 class ReqTable {
  public:
-  ReqTable();   // calloc обеих таблиц + инициализация «свободна» (ориг. CtxCreate)
-  ~ReqTable();  // освобождает только таблицы, НЕ buf записей (квирк оригинала)
+  ReqTable();
+  ~ReqTable();
 
   RequestRecord *pdo(uint16_t cmd, uint16_t id);  // формула cmd*128+id
   RequestRecord *sdo(uint16_t cmd, uint16_t id);  // формула 2047*(cmd-0x30)+id

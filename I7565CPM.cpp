@@ -1271,17 +1271,25 @@ uint16_t CALLBACK I7565CPM_ReadLastEMCY(CPM_CTX *ctx, uint8_t Node, uint8_t *IsN
   uint32_t rlen;
   uint16_t result;
 
-  if (!CtxReady(ctx, &node))
+  if (!CtxReady(ctx, &node)) {
     return CPM_MasterNotInit;
+  }
+  
   result = ctx->proto.cmdData(CMD_READ_LAST_EMCY, Node, 1, NULL, 0, BlockMode, false, rdata, &rlen, &status);
-  if (result == 0 && status != 0)
+  
+  if (result == 0 && status != 0) {
     return status;  // [оригинал] статус устройства
-  if (result == 0 && rdata[0] == 0xFF)
+  }
+  
+  if (result == 0 && rdata[0] == 0xFF) {
     return CPM_DataEmpty;  // [оригинал 0x18000a7fc] EMCY нет — 15
+  }
+
   if (result == 0) {
     *IsNew = rdata[0];
-    if (ctx->proto.hub.isr[ISR_EMCY] != NULL)
+    if (ctx->proto.hub.haveIsr(ISR::EMCY)) {
       *IsNew = 0;
+    }
     memcpy(RData, rdata + 1, rlen - 1);
   }
   return result;
@@ -1339,67 +1347,79 @@ uint16_t CALLBACK I7565CPM_SDOReadFile(CPM_CTX *ctx, uint8_t Node, uint16_t Inde
 
 // Установка/снятие ISR. Slave-ISR (SDO/PDO) требуют Node != 0 (slave-режим).
 
-static uint16_t InstallIsr(CPM_CTX *ctx, int group, CPM_ISR fn, int slaveOnly) {
-  if (!CtxReady(ctx, NULL))
+static uint16_t InstallIsr(CPM_CTX *ctx, ISR group, CPM_ISR fn, int slaveOnly) {
+  if (!CtxReady(ctx, NULL)){
     return CPM_MasterNotInit;
-  if (ctx->proto.hub.isr[group] != NULL)
+  }
+
+  if (ctx->proto.hub.haveIsr(group)){
     return CPM_NoError;  // слот занят — 0 без проверки Node (0x180001abd)
-  if (slaveOnly && ctx->proto.nodeId == 0)
+  }
+
+  if (slaveOnly && ctx->proto.nodeId == 0){
     return CPM_NodeErr;
-  ctx->proto.hub.isr[group] = fn;
+  }
+
+  ctx->proto.hub.setIsr(group, fn);
+
   return CPM_NoError;
 }
 
-static uint16_t RemoveIsr(CPM_CTX *ctx, int group, int slaveOnly) {
-  if (!CtxReady(ctx, NULL))
+static uint16_t RemoveIsr(CPM_CTX *ctx, ISR group, int slaveOnly) {
+  if (!CtxReady(ctx, NULL)) {
     return CPM_MasterNotInit;
-  if (slaveOnly && ctx->proto.nodeId == 0)
+  }
+
+  if (slaveOnly && ctx->proto.nodeId == 0) {
     return CPM_NodeErr;
-  ctx->proto.hub.isr[group] = NULL;
+  }
+
+  ctx->proto.hub.setIsr(group, NULL);
+
   return CPM_NoError;
 }
 
 uint16_t CALLBACK I7565CPM_InstallBootUpISR(CPM_CTX *ctx, void (*BOOTISR)()) {
-  return InstallIsr(ctx, ISR_BOOTUP, BOOTISR, 0);
+  return InstallIsr(ctx, ISR::BOOT_UP, BOOTISR, 0);
 }
 uint16_t CALLBACK I7565CPM_RemoveBootUpISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_BOOTUP, 0);
+  return RemoveIsr(ctx, ISR::BOOT_UP, 0);
 }
 uint16_t CALLBACK I7565CPM_InstallEMCYISR(CPM_CTX *ctx, void (*EMCYISR)()) {
-  return InstallIsr(ctx, ISR_EMCY, EMCYISR, 0);
+  return InstallIsr(ctx, ISR::EMCY, EMCYISR, 0);
 }
 uint16_t CALLBACK I7565CPM_RemoveEMCYISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_EMCY, 0);
+  return RemoveIsr(ctx, ISR::EMCY, 0);
 }
 uint16_t CALLBACK I7565CPM_InstallNMTErrISR(CPM_CTX *ctx, void (*NMTERRISR)()) {
-  return InstallIsr(ctx, ISR_NMTERR, NMTERRISR, 0);
+  return InstallIsr(ctx, ISR::NMT_ERR, NMTERRISR, 0);
 }
 uint16_t CALLBACK I7565CPM_RemoveNMTErrISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_NMTERR, 0);
+  return RemoveIsr(ctx, ISR::NMT_ERR, 0);
 }
 uint16_t CALLBACK I7565CPM_InstallReadSDOISR(CPM_CTX *ctx, void (*RSDOISR)()) {
-  return InstallIsr(ctx, ISR_READSDO, RSDOISR, 1);
+  return InstallIsr(ctx, ISR::READ_SDO, RSDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveReadSDOISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_READSDO, 1);
+  return RemoveIsr(ctx, ISR::READ_SDO, 1);
 }
 uint16_t CALLBACK I7565CPM_InstallWriteSDOISR(CPM_CTX *ctx, void (*WSDOISR)()) {
-  return InstallIsr(ctx, ISR_WRITESDO, WSDOISR, 1);
+  return InstallIsr(ctx, ISR::WRITE_SDO, WSDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveWriteSDOISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_WRITESDO, 1);
+  return RemoveIsr(ctx, ISR::WRITE_SDO, 1);
 }
 uint16_t CALLBACK I7565CPM_InstallRxPDOISR(CPM_CTX *ctx, void (*RXPDOISR)()) {
-  return InstallIsr(ctx, ISR_RXPDO, RXPDOISR, 1);
+  return InstallIsr(ctx, ISR::RX_PDO, RXPDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveRxPDOISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_RXPDO, 1);
+  return RemoveIsr(ctx, ISR::RX_PDO, 1);
 }
 uint16_t CALLBACK I7565CPM_InstallRemotePDOISR(CPM_CTX *ctx, void (*REMOTEPDOISR)()) {
-  return InstallIsr(ctx, ISR_REMOTEPDO, REMOTEPDOISR, 1);
+  return InstallIsr(ctx, ISR::REMOTE_PDO, REMOTEPDOISR, 1);
 }
 uint16_t CALLBACK I7565CPM_RemoveRemotePDOISR(CPM_CTX *ctx) {
-  return RemoveIsr(ctx, ISR_REMOTEPDO, 1);
+  return RemoveIsr(ctx, ISR::REMOTE_PDO, 1);
 }
 
 // События (чтение очередей). При отсутствии данных — CPM_DataEmpty (15).

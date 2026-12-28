@@ -85,3 +85,13 @@ void EventHub::fire(uint8_t mask, const uint8_t *p) {
     qXpdo.push(e);
   }
 }
+
+bool EventHub::haveIsr(ISR group) {
+  uint8_t index = static_cast<uint8_t>(group);
+  return isr[index] != NULL;
+}
+
+void EventHub::setIsr(ISR group, CPM_ISR func) {
+  uint8_t index = static_cast<uint8_t>(group);
+  isr[index] = func;
+}
